@@ -13,7 +13,7 @@ import { getWebMongoDatabase } from "../../../../lib/mongodb";
 import { withAuthenticatedRoute } from "../../../../lib/api-auth";
 import { decodeUpdatedAtCursor, encodeUpdatedAtCursor } from "../../../../lib/cursor-pagination";
 import { serializeEnrichedCollections } from "../../../../lib/collection-response";
-import { serializeEnrichedTokens } from "../../../../lib/token-response";
+import { parseTokenListInclude, serializeTokenListItems } from "../../../../lib/token-response";
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +101,7 @@ const getHandler = withAuthenticatedRoute(["search:read"], async ({ request }) =
   }
 
   const parsedQuery = parsedQueryResult.data;
+  const include = parseTokenListInclude(request.nextUrl.searchParams.getAll("include"));
   const database = getWebMongoDatabase();
   const cursorResult = parsedQuery.cursor ? safeDecodeUpdatedAtCursor(parsedQuery.cursor) : null;
 
@@ -216,7 +217,7 @@ const getHandler = withAuthenticatedRoute(["search:read"], async ({ request }) =
     const pageTokens = pageItems.flatMap((item) => (item.entity === "token" ? [item.document] : []));
     const [serializedCollections, serializedTokens] = await Promise.all([
       serializeEnrichedCollections(database, pageCollections),
-      serializeEnrichedTokens(database, pageTokens)
+      serializeTokenListItems(database, pageTokens, include)
     ]);
     const serializedCollectionsById = new Map(
       serializedCollections.map((collection) => [collection._id, collection])
@@ -265,7 +266,7 @@ const getHandler = withAuthenticatedRoute(["search:read"], async ({ request }) =
   return buildApiSuccessResponse({
     query: parsedQuery.q,
     entity: parsedQuery.entity,
-    items: await serializeEnrichedTokens(database, pageTokens),
+    items: await serializeTokenListItems(database, pageTokens, include),
     pageInfo: {
       limit: parsedQuery.limit,
       hasMore,

@@ -368,6 +368,12 @@ way it does. Getting them wrong produces code that appears to work and silently 
    `GET /api/v1/owners/:chainId/:contractAddress/:tokenId`, and the metadata URI is
    `metadataUriResolved`.
 6. **A collection list endpoint does exist**: `GET /api/v1/collections?limit=&cursor=`.
+7. **List items carry no `metadataPayload`.** `GET /api/v1/tokens` and token search results leave
+   the raw metadata document out unless the request adds `include=metadataPayload`. Every
+   extracted field is still there, so `PlatformTokenSummary` should not need it; detail pages
+   read it from token detail.
+8. **Token search matches whole words**, not substrings: `q=drag` does not find "Dragon". A
+   search-as-you-type box should wait for complete words or search collections instead.
 
 ## 2. Add marketplace-owned proxy routes for the new platform
 

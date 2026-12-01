@@ -90,6 +90,11 @@ without a second request.
 
 Every stored field, plus two derived at read time: `creator` and `media`.
 
+List responses (`GET /api/v1/tokens` and token items of `GET /api/v1/search`) carry the same item
+**without `metadataPayload`**, the raw metadata document, which is usually most of a token's size.
+Every field a card needs is already extracted from it, and `creator` is still derived. Add
+`include=metadataPayload` to a list request to get it back. The detail endpoint always carries it.
+
 ```jsonc
 {
   "_id": "…",
