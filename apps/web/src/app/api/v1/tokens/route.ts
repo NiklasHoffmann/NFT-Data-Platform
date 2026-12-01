@@ -8,7 +8,7 @@ import { buildValidationErrorResponse, buildValidationIssues, safeDecodeUpdatedA
 import { getWebMongoDatabase } from "../../../../lib/mongodb";
 import { withAuthenticatedRoute } from "../../../../lib/api-auth";
 import { decodeUpdatedAtCursor, encodeUpdatedAtCursor } from "../../../../lib/cursor-pagination";
-import { serializeEnrichedTokens } from "../../../../lib/token-response";
+import { parseTokenListInclude, serializeTokenListItems } from "../../../../lib/token-response";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +43,7 @@ const getHandler = withAuthenticatedRoute(["tokens:read"], async ({ request }) =
   }
 
   const parsedQuery = parsedQueryResult.data;
+  const include = parseTokenListInclude(request.nextUrl.searchParams.getAll("include"));
   const database = getWebMongoDatabase();
   const tokenListParams: {
     database: ReturnType<typeof getWebMongoDatabase>;
@@ -105,7 +106,7 @@ const getHandler = withAuthenticatedRoute(["tokens:read"], async ({ request }) =
   const nextCursor = hasMore && lastPageToken ? encodeUpdatedAtCursor(lastPageToken) : null;
 
   return buildApiSuccessResponse({
-    items: await serializeEnrichedTokens(database, pageTokens),
+    items: await serializeTokenListItems(database, pageTokens, include),
     pageInfo: {
       limit: parsedQuery.limit,
       hasMore,

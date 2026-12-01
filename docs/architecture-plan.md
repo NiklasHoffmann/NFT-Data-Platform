@@ -146,10 +146,14 @@ Open:
    unique, so no CDN or proxy can reuse a response. Either read endpoints move to plain API-key
    auth so `ETag` and `Cache-Control` can work, or a server-side Redis read cache goes in front of
    the queries. This is a decision about the consumer auth contract, not just an optimization.
-2. List endpoints still return the full `metadataPayload` per token, which makes large pages heavy.
-   They need a projection and a slimmer list representation.
-3. Search runs on non-indexable regular expressions over `name` and `description`, so it scans the
-   collection. It needs a text index.
+2. List endpoints leave `metadataPayload` out of the response unless asked for with
+   `include=metadataPayload`. The payload is still read from MongoDB, because `creator` is derived
+   from it on every read; storing `creator` at write time would let the list query project the
+   payload away as well.
+3. Token search uses the `token_text_search` text index (whole words) and an index on `tokenId`.
+   Collection search and the wallet inventory `q` filter still use unanchored regular expressions:
+   collections are few, and the wallet filter is bounded by one owner's holdings and runs inside a
+   `$lookup`, where MongoDB does not allow `$text`.
 4. The worker job processors are only partly covered. `apps/worker/src/processors.test.ts` covers
    the dispatcher (job state, disabled collections), `refresh-token` and `refresh-media`;
    `refresh-collection` and `reindex-range` (ownership materialization, ERC-1155 balances) still

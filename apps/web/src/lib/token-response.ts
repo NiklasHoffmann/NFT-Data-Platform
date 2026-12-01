@@ -17,6 +17,42 @@ export async function serializeEnrichedToken(database: Db, token: TokenDocument)
   return serializedToken;
 }
 
+export type TokenListInclude = {
+  /**
+   * The raw metadata document is by far the largest part of a token, and a list or grid has no use
+   * for it: every field a card shows is already extracted. List endpoints leave it out unless the
+   * caller asks for it with `include=metadataPayload`; the detail endpoint always carries it.
+   */
+  metadataPayload: boolean;
+};
+
+/**
+ * Parses `include=metadataPayload` (comma-separated, repeatable). Unknown names are ignored, in
+ * line with how the API treats unknown query parameters.
+ */
+export function parseTokenListInclude(values: string[]): TokenListInclude {
+  const requested = new Set(
+    values.flatMap((value) => value.split(",")).map((value) => value.trim()).filter(Boolean)
+  );
+
+  return { metadataPayload: requested.has("metadataPayload") };
+}
+
+export async function serializeTokenListItems(
+  database: Db,
+  tokens: TokenDocument[],
+  include: TokenListInclude
+) {
+  const serializedTokens = await serializeEnrichedTokens(database, tokens);
+
+  if (include.metadataPayload) {
+    return serializedTokens;
+  }
+
+  // creator is derived from the payload, so the payload is read and only dropped here.
+  return serializedTokens.map(({ metadataPayload: _metadataPayload, ...token }) => token);
+}
+
 export async function serializeEnrichedTokens(database: Db, tokens: TokenDocument[]) {
   if (tokens.length === 0) {
     return [];
