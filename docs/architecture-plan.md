@@ -150,4 +150,7 @@ Open:
    They need a projection and a slimmer list representation.
 3. Search runs on non-indexable regular expressions over `name` and `description`, so it scans the
    collection. It needs a text index.
-4. The worker job processors have no test coverage.
+4. The worker job processors are only partly covered. `apps/worker/src/processors.test.ts` covers
+   the dispatcher (job state, disabled collections), `refresh-token` and `refresh-media`;
+   `refresh-collection` and `reindex-range` (ownership materialization, ERC-1155 balances) still
+   have no tests.

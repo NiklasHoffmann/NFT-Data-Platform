@@ -1292,7 +1292,10 @@ function shouldKeepExternalMediaFallback(params: {
 }): boolean {
   const message = params.error instanceof Error ? params.error.message : String(params.error ?? "");
 
-  return params.kind === "animation" && message.includes("25 MB safety limit");
+  // Matches any limit, not the 25 MB default: since MEDIA_MAX_VIDEO_BYTES became
+  // configurable the message names the configured size, and a fixed "25 MB" here
+  // silently dropped the fallback on every instance with a different limit.
+  return params.kind === "animation" && message.includes("safety limit");
 }
 
 async function handleReindexRange(
