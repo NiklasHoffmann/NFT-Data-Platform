@@ -48,6 +48,9 @@ services:
       TOKEN_METADATA_FAILURE_RETRY_SECONDS: ${TOKEN_METADATA_FAILURE_RETRY_SECONDS:-21600}
       READ_REVALIDATION_ENABLED: ${READ_REVALIDATION_ENABLED:-true}
       READ_REVALIDATION_DEBOUNCE_SECONDS: ${READ_REVALIDATION_DEBOUNCE_SECONDS:-300}
+      READ_CACHE_ENABLED: ${READ_CACHE_ENABLED:-true}
+      READ_CACHE_TTL_SECONDS: ${READ_CACHE_TTL_SECONDS:-60}
+      READ_CACHE_MAX_ENTRY_BYTES: ${READ_CACHE_MAX_ENTRY_BYTES:-1048576}
     healthcheck:
       test:
         [
@@ -117,6 +120,21 @@ services:
       API_BOOTSTRAP_SCOPES: ${API_BOOTSTRAP_SCOPES:?}
       API_BOOTSTRAP_RATE_LIMIT_PER_MINUTE: ${API_BOOTSTRAP_RATE_LIMIT_PER_MINUTE:-300}
       API_BOOTSTRAP_ALLOWED_IPS: ${API_BOOTSTRAP_ALLOWED_IPS:-}
+    # The worker has no port to probe, so it touches /tmp/worker-alive on every 30 s heartbeat and
+    # this check fails once the file is older than 90 s. Without a check here Coolify shows the
+    # whole resource as "Running (no healthcheck)" even though the web service has one.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "const fs = require('node:fs'); try { process.exit(Date.now() - fs.statSync('/tmp/worker-alive').mtimeMs < 90000 ? 0 : 1); } catch { process.exit(1); }"
+        ]
+      start_period: 60s
+      interval: 30s
+      timeout: 5s
+      retries: 3
     networks:
       - public
 

@@ -343,6 +343,9 @@ Do a restore test once after setting this up, and again after major MongoDB upgr
 ## 8. Validation Checklist
 
 1. `GET /api/health/live` returns `200` quickly.
+   Coolify should show the resource as "Running (healthy)". Both services carry a Docker
+   healthcheck (web probes `/api/health/live`, the worker a file its heartbeat touches every 30 s);
+   "no healthcheck" means a service in the deployed compose file lacks one.
 2. `GET /api/health` returns all dependencies as `ok`.
 3. Trigger one media refresh and verify storage object appears in `nft-media`.
 4. Redeploy app and confirm Mongo/Redis/RustFS containers are not restarted.

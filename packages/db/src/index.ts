@@ -269,10 +269,13 @@ export type BootstrapApiClientSeed = {
 };
 
 type IndexModel = {
-  key: Record<string, 1 | -1>;
+  key: Record<string, 1 | -1 | "text">;
   name: string;
   unique?: boolean;
   sparse?: boolean;
+  /** Text indexes only. */
+  weights?: Record<string, number>;
+  default_language?: string;
   /**
    * Retention for the index. Applied through `collMod` after index creation rather than through
    * `createIndexes`, so that an index which already exists without a TTL is converted in place
@@ -800,7 +803,20 @@ const collectionIndexes: Record<MongoCollectionName, IndexModel[]> = {
     // sorting ahead of everything else.
     { key: { lastMetadataFetchAt: 1, _id: 1 }, name: "metadata_fetch_age" },
     { key: { metadataStatus: 1, lastMetadataFetchAt: 1 }, name: "metadata_status_fetch_age" },
-    { key: { "attributes.trait_type": 1, "attributes.value": 1 }, name: "trait_value_lookup" }
+    { key: { "attributes.trait_type": 1, "attributes.value": 1 }, name: "trait_value_lookup" },
+    // Token search. A case-insensitive regex over name and description cannot use any index and
+    // scanned the whole collection on every query. Word matching, not substrings: "drag" no longer
+    // finds "Dragon". No stemming or stop words ("none"), because names and trait values are
+    // proper nouns far more often than English prose.
+    {
+      key: { name: "text", description: "text", "attributes.trait_type": "text", "attributes.value": "text" },
+      name: "token_text_search",
+      weights: { name: 10, "attributes.value": 3, "attributes.trait_type": 2, description: 1 },
+      default_language: "none"
+    },
+    // A token id typed into search matches across every collection. A $text query can only be
+    // combined with another clause under $or when that clause is indexed too.
+    { key: { tokenId: 1 }, name: "token_id_lookup" }
   ],
   erc721_ownership: [
     { key: { chainId: 1, contractAddress: 1, tokenId: 1 }, name: "uniq_token_owner", unique: true },
@@ -1955,7 +1971,7 @@ export async function listErc1155BalancesByOwner(params: {
     tokenFilterParams.queryText = params.queryText;
   }
 
-  const tokenQuery = buildTokenFilterQuery(tokenFilterParams);
+  const tokenQuery = buildTokenFilterQuery(tokenFilterParams, { search: "scan" });
   const requiresTokenMatch = Object.keys(tokenQuery).length > 0;
 
   const cursorQuery: Filter<Erc1155BalanceDocument> | null = params.cursor
@@ -2109,7 +2125,7 @@ export async function listErc721OwnershipByOwner(params: {
     tokenFilterParams.queryText = params.queryText;
   }
 
-  const tokenQuery = buildTokenFilterQuery(tokenFilterParams);
+  const tokenQuery = buildTokenFilterQuery(tokenFilterParams, { search: "scan" });
   const requiresTokenMatch = Object.keys(tokenQuery).length > 0;
 
   const cursorQuery: Filter<Erc721OwnershipDocument> | null = params.cursor
@@ -2231,7 +2247,7 @@ function buildTokenFilterQuery(params: {
   traitType?: string;
   traitValue?: string | number | boolean;
   queryText?: string;
-}): Filter<TokenDocument> {
+}, options: { search: "text" | "scan" } = { search: "text" }): Filter<TokenDocument> {
   const query: Filter<TokenDocument> = {};
 
   if (params.chainId !== undefined) {
@@ -2242,10 +2258,18 @@ function buildTokenFilterQuery(params: {
     query.contractAddress = normalizeContractAddress(params.contractAddress);
   }
 
-  const searchQuery = buildTokenSearchQuery(params.queryText);
+  // A $text query must be the first stage of whatever runs it, which the owner inventory's
+  // per-document $lookup is not. That path is bounded by the owner's holdings, so it keeps the
+  // regex scan; every other token query uses the text index.
+  const scanClauses = options.search === "scan" ? buildTokenScanSearchClauses(params.queryText) : null;
+  const searchFilter = options.search === "scan"
+    ? scanClauses ? ({ $or: scanClauses } satisfies Filter<TokenDocument>) : null
+    : buildTokenSearchFilter(params.queryText);
 
-  if (searchQuery) {
-    query.$or = searchQuery;
+  if (searchFilter) {
+    // Under $and rather than merged in: an address search names contractAddress too, and must not
+    // overwrite an explicit contractAddress filter.
+    query.$and = [searchFilter];
   }
 
   if (params.metadataStatus) {
@@ -2272,7 +2296,45 @@ function buildTokenFilterQuery(params: {
   return query;
 }
 
-function buildTokenSearchQuery(queryText: string | undefined): Filter<TokenDocument>["$or"] | null {
+/**
+ * The search clause for a token query, or null for an empty query.
+ *
+ * - A contract address matches that contract exactly.
+ * - A decimal number matches that token id in any collection, or the number as a word in the text.
+ * - Anything else is a phrase search on the `token_text_search` index: every word must appear, in
+ *   order, in the name, the description, a trait type or a string trait value.
+ */
+export function buildTokenSearchFilter(queryText: string | undefined): Filter<TokenDocument> | null {
+  const normalized = queryText?.trim().replace(/\s+/g, " ") ?? "";
+
+  if (!normalized) {
+    return null;
+  }
+
+  if (/^0x[a-fA-F0-9]{40}$/.test(normalized)) {
+    return { contractAddress: normalizeContractAddress(normalized) };
+  }
+
+  // Quotes would end the phrase early and a leading "-" would negate a term, so neither may reach
+  // $search as an operator.
+  const phrase = normalized
+    .replace(/["\\]/g, " ")
+    .replace(/(^|\s)-+/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  const textClause: Filter<TokenDocument> | null = phrase
+    ? { $text: { $search: `"${phrase}"` } }
+    : null;
+
+  if (/^\d+$/.test(normalized)) {
+    return textClause ? { $or: [{ tokenId: normalized }, textClause] } : { tokenId: normalized };
+  }
+
+  return textClause;
+}
+
+/** The pre-text-index search, kept for owner inventory queries; see buildTokenFilterQuery. */
+function buildTokenScanSearchClauses(queryText: string | undefined): Filter<TokenDocument>["$or"] | null {
   if (!queryText?.trim()) {
     return null;
   }

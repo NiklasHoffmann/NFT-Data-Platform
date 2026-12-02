@@ -71,6 +71,9 @@ Supported query parameters:
 - `traitValue`
 - `limit` with max `200`
 - `cursor`
+- `include=metadataPayload` to add the raw metadata document to each item. It is left out by
+  default because it is the heaviest part of a token and a list has no use for it; every
+  extracted field (`name`, `attributes`, `creator`, `media`, …) is still there.
 
 Example:
 
@@ -192,6 +195,19 @@ Useful query parameters:
 - `mediaStatus` for token search
 - `limit`
 - `cursor`
+- `include=metadataPayload` for token items, as on `GET /api/v1/tokens`
+
+How `q` matches tokens:
+
+- a contract address returns that contract's tokens
+- a number returns that token id in every collection, plus tokens with the number as a word
+- anything else is a phrase: every word must appear, in that order, in the name, the description,
+  a trait type or a string trait value. Matching is by whole word and ignores case, so `dragon`
+  finds "Blue Dragon" but `drag` does not find it, and neither finds "Dragonfly".
+
+Collection search (`entity=collections`) and the `q` filter of the wallet inventory endpoints
+still match substrings. The wallet filter only ever looks at one owner's holdings, and MongoDB
+cannot run a text search inside the per-token lookup it uses.
 
 Example:
 

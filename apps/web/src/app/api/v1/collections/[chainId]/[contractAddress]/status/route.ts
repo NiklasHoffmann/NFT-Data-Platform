@@ -5,6 +5,7 @@ import { withAuthenticatedRoute } from "../../../../../../../lib/api-auth";
 import { buildApiErrorResponse, buildApiSuccessResponse } from "../../../../../../../lib/api-response";
 import { buildValidationErrorResponse, buildValidationIssues, safeParseJsonRequestBody } from "../../../../../../../lib/api-validation";
 import { getWebMongoDatabase } from "../../../../../../../lib/mongodb";
+import { invalidateCollectionReadCache } from "../../../../../../../lib/read-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,8 @@ const postHandler = withAuthenticatedRoute<CollectionStatusRouteContext>(
         status: 404
       });
     }
+
+    await invalidateCollectionReadCache(updatedCollection.chainId, updatedCollection.contractAddress);
 
     return buildApiSuccessResponse({
       chainId: updatedCollection.chainId,
