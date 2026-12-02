@@ -285,8 +285,9 @@ backup: it only holds queues, locks and the read cache, and keeps `appendonly ye
 2. Create S3 credentials for it. Hetzner keys apply to the whole project, so if the project
    holds other buckets, use a separate Hetzner project for backups to keep this key from
    reaching them.
-3. Optional: enable versioning or object lock on the bucket. A stolen key can then not
-   erase the history.
+3. Leave versioning and object lock off for now. With versioning, the dumps that retention
+   deletes stay behind as old versions and storage grows without bound unless a lifecycle
+   rule expires noncurrent versions.
 4. Set the variables on the Coolify application (see `.env.coolify.example`):
    - `BACKUP_S3_ENDPOINT=https://nbg1.your-objectstorage.com`, `BACKUP_S3_REGION=nbg1`
    - `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_S3_BUCKET`
