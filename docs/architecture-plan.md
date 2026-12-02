@@ -139,22 +139,37 @@ Delivered:
 7. Materialized collection counters, so reads do not aggregate over ownership state.
 8. Reorg-safe chain indexing and replica-safe background loops.
 9. Retention on `audit_logs` and `jobs`.
+10. Server-side read cache for the read API (see below).
+
+Read caching (2026-12-02): HMAC signing plus replay protection makes every request unique, so no
+CDN or proxy can reuse a response. Instead of loosening the consumer auth contract, a Redis read
+cache sits inside the read routes, after authentication, scope checks, rate limiting and audit
+logging. It only replaces the MongoDB work, so every request is still authenticated and audited.
+- Entry keys embed a generation per scope: one per collection, plus a global one for responses
+  that can span collections (unfiltered lists, search, wallet inventories). The worker bumps the
+  collection and global generations after every job, success or failure, so a write makes the
+  affected entries unreachable immediately. Collection-scoped entries survive writes to other
+  collections.
+- `READ_CACHE_TTL_SECONDS` (default 60) is only the backstop for writes that bypass the worker,
+  such as maintenance scripts and the chain indexing loop's progress fields (`lastObservedBlock`,
+  `syncStatus`), which are not worth an invalidation on every poll tick.
+- Only `200` responses are cached. The token detail route caches the read-model snapshot rather
+  than the response, so `freshness` and read-path revalidation still run on every request.
+- Responses carry `x-read-cache: hit | miss | bypass`. A Redis error falls through to MongoDB.
+- Moving read endpoints to plain API-key auth with `ETag`/`Cache-Control` remains possible later,
+  but is no longer needed for speed.
 
 Open:
 
-1. Response caching for read endpoints. HMAC signing plus replay protection makes every request
-   unique, so no CDN or proxy can reuse a response. Either read endpoints move to plain API-key
-   auth so `ETag` and `Cache-Control` can work, or a server-side Redis read cache goes in front of
-   the queries. This is a decision about the consumer auth contract, not just an optimization.
-2. List endpoints leave `metadataPayload` out of the response unless asked for with
+1. List endpoints leave `metadataPayload` out of the response unless asked for with
    `include=metadataPayload`. The payload is still read from MongoDB, because `creator` is derived
    from it on every read; storing `creator` at write time would let the list query project the
    payload away as well.
-3. Token search uses the `token_text_search` text index (whole words) and an index on `tokenId`.
+2. Token search uses the `token_text_search` text index (whole words) and an index on `tokenId`.
    Collection search and the wallet inventory `q` filter still use unanchored regular expressions:
    collections are few, and the wallet filter is bounded by one owner's holdings and runs inside a
    `$lookup`, where MongoDB does not allow `$text`.
-4. The worker job processors are only partly covered. `apps/worker/src/processors.test.ts` covers
+3. The worker job processors are only partly covered. `apps/worker/src/processors.test.ts` covers
    the dispatcher (job state, disabled collections), `refresh-token` and `refresh-media`;
    `refresh-collection` and `reindex-range` (ownership materialization, ERC-1155 balances) still
    have no tests.

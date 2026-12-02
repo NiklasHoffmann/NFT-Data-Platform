@@ -38,7 +38,12 @@ export function isTokenMetadataStale(token: StalenessInput, now: Date): boolean 
  * the response. The read is never blocked on chain or metadata IO; the caller sees the current
  * state plus a `freshness` block telling it what it just got.
  */
-export async function revalidateTokenIfStale(token: TokenDocument, now: Date): Promise<TokenFreshness> {
+export type RevalidationInput = Pick<
+  TokenDocument,
+  "chainId" | "contractAddress" | "tokenId" | "metadataStatus" | "lastMetadataFetchAt"
+>;
+
+export async function revalidateTokenIfStale(token: RevalidationInput, now: Date): Promise<TokenFreshness> {
   const config = getWebRuntimeConfig();
   const isStale = isTokenMetadataStale(token, now);
   const freshness: TokenFreshness = {

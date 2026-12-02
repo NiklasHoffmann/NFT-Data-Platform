@@ -127,9 +127,11 @@ const ownerAddress = "0x2222222222222222222222222222222222222222";
 const metadataUrl = "https://metadata.example/tokens/1.json";
 const imageUrl = "https://media.example/1.png";
 
+const redisIncr = vi.fn(async (_key: string) => 1);
+
 const context = {
   database: {} as Db,
-  redisConnection: {} as IORedis,
+  redisConnection: { incr: redisIncr } as unknown as IORedis,
   rpcUrls: { [chainId]: "https://rpc.example" },
   storage: {} as StorageConfig,
   mediaMaxVideoBytes: 25_000_000,
@@ -319,6 +321,51 @@ describe("processQueueJob bookkeeping", () => {
     await runJob(queueNames.refreshToken, buildJob(tokenJobData, { attemptsMade: 2, attempts: 5 }));
 
     expect(state.jobStates.map((entry) => entry.attempts)).toEqual([3, 3]);
+  });
+});
+
+describe("read cache invalidation", () => {
+  const collectionGenerationKey = `read-cache:gen:collection:${chainId}:${contractAddress}`;
+
+  function bumpedKeys(): string[] {
+    return redisIncr.mock.calls.map(([key]) => key).sort();
+  }
+
+  it("bumps the collection and global generations once a job is done", async () => {
+    seedCollection({ syncStatus: "disabled" });
+
+    await runJob(queueNames.refreshToken, buildJob(tokenJobData));
+
+    expect(bumpedKeys()).toEqual([collectionGenerationKey, "read-cache:gen:global"].sort());
+  });
+
+  it("normalizes the address casing of the payload", async () => {
+    seedCollection({ syncStatus: "disabled" });
+
+    await runJob(
+      queueNames.refreshCollection,
+      buildJob({ chainId, contractAddress: contractAddress.replace(/1/g, "A") })
+    ).catch(() => undefined);
+
+    expect(bumpedKeys()).toContain(
+      `read-cache:gen:collection:${chainId}:${contractAddress.replace(/1/g, "a")}`
+    );
+  });
+
+  it("also bumps after a job fails, because it may have written part of its state", async () => {
+    await expect(runJob("unknown-queue" as QueueName, buildJob(tokenJobData))).rejects.toThrow();
+
+    expect(bumpedKeys()).toEqual([collectionGenerationKey, "read-cache:gen:global"].sort());
+  });
+
+  it("does not fail a finished job when Redis rejects the bump", async () => {
+    seedCollection({ syncStatus: "disabled" });
+    redisIncr.mockRejectedValueOnce(new Error("redis down"));
+
+    await expect(runJob(queueNames.refreshToken, buildJob(tokenJobData))).resolves.toMatchObject({
+      skipped: true
+    });
+    expect(jobStatuses()).toEqual(["running", "done"]);
   });
 });
 
