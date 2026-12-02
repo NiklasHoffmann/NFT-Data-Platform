@@ -182,6 +182,9 @@ Legacy `RPC_MAINNET_URL` and `RPC_SEPOLIA_URL` names are still accepted in code 
 - `COLLECTION_METADATA_TTL_SECONDS` — collection-level equivalent (worker)
 - `READ_REVALIDATION_ENABLED` — serve the stored token immediately and queue a refresh behind the response (web)
 - `READ_REVALIDATION_DEBOUNCE_SECONDS` — collapses repeated reads of the same stale token into one queued refresh (web)
+- `READ_CACHE_ENABLED` — serve read API responses from the Redis read cache; the worker invalidates entries after every job (web)
+- `READ_CACHE_TTL_SECONDS` — upper bound on how long a cached read response lives; only matters for writes that bypass the worker (web)
+- `READ_CACHE_MAX_ENTRY_BYTES` — responses larger than this are not cached (web)
 - `METADATA_SWEEP_ENABLED` — periodic worker sweep that re-queues whatever has aged out of its TTL (worker)
 - `METADATA_SWEEP_INTERVAL_MS`
 - `METADATA_SWEEP_BATCH_SIZE`

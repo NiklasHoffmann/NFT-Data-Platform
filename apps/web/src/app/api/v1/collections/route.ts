@@ -7,6 +7,7 @@ import { getWebMongoDatabase } from "../../../../lib/mongodb";
 import { withAuthenticatedRoute } from "../../../../lib/api-auth";
 import { decodeUpdatedAtCursor, encodeUpdatedAtCursor } from "../../../../lib/cursor-pagination";
 import { serializeEnrichedCollections } from "../../../../lib/collection-response";
+import { globalReadCacheScope, withCachedJsonResponse } from "../../../../lib/read-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,16 @@ const collectionListQuerySchema = Object.freeze({
   }
 });
 
-const getHandler = withAuthenticatedRoute(["collections:read"], async ({ request }) => {
+const getHandler = withAuthenticatedRoute(["collections:read"], async ({ request }) =>
+  withCachedJsonResponse({
+    request,
+    namespace: "collections-list",
+    scopes: [globalReadCacheScope],
+    build: () => buildCollectionListResponse(request)
+  })
+);
+
+async function buildCollectionListResponse(request: NextRequest): Promise<Response> {
   const parsedQuery = collectionListQuerySchema.parse(request.nextUrl.searchParams);
   const database = getWebMongoDatabase();
   const collectionListParams: {
@@ -63,7 +73,7 @@ const getHandler = withAuthenticatedRoute(["collections:read"], async ({ request
       nextCursor
     }
   });
-});
+}
 
 export async function GET(request: NextRequest): Promise<Response> {
   return getHandler(request, undefined);

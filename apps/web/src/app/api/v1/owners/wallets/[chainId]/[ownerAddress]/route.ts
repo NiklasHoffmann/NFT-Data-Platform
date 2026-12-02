@@ -4,6 +4,7 @@ import { buildApiErrorResponse, buildApiSuccessResponse } from "../../../../../.
 import { buildValidationErrorResponse, buildValidationIssues, safeDecodeUpdatedAtCursor } from "../../../../../../../lib/api-validation";
 import { withAuthenticatedRoute } from "../../../../../../../lib/api-auth";
 import { getWebMongoDatabase } from "../../../../../../../lib/mongodb";
+import { globalReadCacheScope, withCachedJsonResponse } from "../../../../../../../lib/read-cache";
 import { loadWalletInventory, ownerInventoryQuerySchema } from "../../../../../../../lib/owner-inventory";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +56,7 @@ const getHandler = withAuthenticatedRoute<WalletOwnersRouteContext>(["owners:rea
   }
 
   const database = getWebMongoDatabase();
-  let cursor;
+  let cursor: Extract<ReturnType<typeof safeDecodeUpdatedAtCursor>, { ok: true }>["value"] | undefined;
 
   if (parsedQuery.cursor) {
     const cursorResult = safeDecodeUpdatedAtCursor(parsedQuery.cursor);
@@ -67,22 +68,29 @@ const getHandler = withAuthenticatedRoute<WalletOwnersRouteContext>(["owners:rea
     cursor = cursorResult.value;
   }
 
-  const inventory = await loadWalletInventory({
-    database,
-    chainIds: [chainId],
-    ownerAddress: parsedOwnerAddress.data,
-    ...(parsedQuery.standard ? { standard: parsedQuery.standard } : {}),
-    ...(parsedQuery.contractAddress ? { contractAddress: parsedQuery.contractAddress } : {}),
-    ...(parsedQuery.metadataStatus ? { metadataStatus: parsedQuery.metadataStatus } : {}),
-    ...(parsedQuery.mediaStatus ? { mediaStatus: parsedQuery.mediaStatus } : {}),
-    ...(parsedQuery.traitType ? { traitType: parsedQuery.traitType } : {}),
-    ...(parsedQuery.traitValue ? { traitValue: parsedQuery.traitValue } : {}),
-    ...(parsedQuery.q ? { queryText: parsedQuery.q } : {}),
-    limit: parsedQuery.limit,
-    ...(cursor ? { cursor } : {})
-  });
+  return withCachedJsonResponse({
+    request,
+    namespace: "wallet-inventory",
+    scopes: [globalReadCacheScope],
+    build: async () => {
+      const inventory = await loadWalletInventory({
+        database,
+        chainIds: [chainId],
+        ownerAddress: parsedOwnerAddress.data,
+        ...(parsedQuery.standard ? { standard: parsedQuery.standard } : {}),
+        ...(parsedQuery.contractAddress ? { contractAddress: parsedQuery.contractAddress } : {}),
+        ...(parsedQuery.metadataStatus ? { metadataStatus: parsedQuery.metadataStatus } : {}),
+        ...(parsedQuery.mediaStatus ? { mediaStatus: parsedQuery.mediaStatus } : {}),
+        ...(parsedQuery.traitType ? { traitType: parsedQuery.traitType } : {}),
+        ...(parsedQuery.traitValue ? { traitValue: parsedQuery.traitValue } : {}),
+        ...(parsedQuery.q ? { queryText: parsedQuery.q } : {}),
+        limit: parsedQuery.limit,
+        ...(cursor ? { cursor } : {})
+      });
 
-  return buildApiSuccessResponse(inventory);
+      return buildApiSuccessResponse(inventory);
+    }
+  });
 });
 
 export async function GET(request: NextRequest, context: WalletOwnersRouteContext): Promise<Response> {

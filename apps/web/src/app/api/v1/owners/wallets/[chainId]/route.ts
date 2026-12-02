@@ -4,6 +4,7 @@ import { buildApiErrorResponse, buildApiSuccessResponse } from "../../../../../.
 import { buildValidationErrorResponse, buildValidationIssues, safeDecodeUpdatedAtCursor } from "../../../../../../lib/api-validation";
 import { withAuthenticatedRoute } from "../../../../../../lib/api-auth";
 import { getWebMongoDatabase } from "../../../../../../lib/mongodb";
+import { globalReadCacheScope, withCachedJsonResponse } from "../../../../../../lib/read-cache";
 import { loadWalletInventory, ownerInventoryQuerySchema } from "../../../../../../lib/owner-inventory";
 
 export const dynamic = "force-dynamic";
@@ -56,7 +57,7 @@ const getHandler = withAuthenticatedRoute<MultiChainWalletOwnersRouteContext>(["
     });
   }
 
-  let cursor;
+  let cursor: Extract<ReturnType<typeof safeDecodeUpdatedAtCursor>, { ok: true }>["value"] | undefined;
 
   if (parsedQueryResult.data.cursor) {
     const cursorResult = safeDecodeUpdatedAtCursor(parsedQueryResult.data.cursor);
@@ -68,24 +69,31 @@ const getHandler = withAuthenticatedRoute<MultiChainWalletOwnersRouteContext>(["
     cursor = cursorResult.value;
   }
 
-  const inventory = await loadWalletInventory({
-    database: getWebMongoDatabase(),
-    chainIds: parsedChainIds.value,
-    ownerAddress: parsedOwnerAddress.data,
-    ...(parsedQueryResult.data.standard ? { standard: parsedQueryResult.data.standard } : {}),
-    ...(parsedQueryResult.data.contractAddress ? { contractAddress: parsedQueryResult.data.contractAddress } : {}),
-    ...(parsedQueryResult.data.metadataStatus ? { metadataStatus: parsedQueryResult.data.metadataStatus } : {}),
-    ...(parsedQueryResult.data.mediaStatus ? { mediaStatus: parsedQueryResult.data.mediaStatus } : {}),
-    ...(parsedQueryResult.data.traitType ? { traitType: parsedQueryResult.data.traitType } : {}),
-    ...(parsedQueryResult.data.traitValue ? { traitValue: parsedQueryResult.data.traitValue } : {}),
-    ...(parsedQueryResult.data.q ? { queryText: parsedQueryResult.data.q } : {}),
-    limit: parsedQueryResult.data.limit,
-    ...(cursor ? { cursor } : {})
-  });
+  return withCachedJsonResponse({
+    request,
+    namespace: "wallet-inventory-multichain",
+    scopes: [globalReadCacheScope],
+    build: async () => {
+      const inventory = await loadWalletInventory({
+        database: getWebMongoDatabase(),
+        chainIds: parsedChainIds.value,
+        ownerAddress: parsedOwnerAddress.data,
+        ...(parsedQueryResult.data.standard ? { standard: parsedQueryResult.data.standard } : {}),
+        ...(parsedQueryResult.data.contractAddress ? { contractAddress: parsedQueryResult.data.contractAddress } : {}),
+        ...(parsedQueryResult.data.metadataStatus ? { metadataStatus: parsedQueryResult.data.metadataStatus } : {}),
+        ...(parsedQueryResult.data.mediaStatus ? { mediaStatus: parsedQueryResult.data.mediaStatus } : {}),
+        ...(parsedQueryResult.data.traitType ? { traitType: parsedQueryResult.data.traitType } : {}),
+        ...(parsedQueryResult.data.traitValue ? { traitValue: parsedQueryResult.data.traitValue } : {}),
+        ...(parsedQueryResult.data.q ? { queryText: parsedQueryResult.data.q } : {}),
+        limit: parsedQueryResult.data.limit,
+        ...(cursor ? { cursor } : {})
+      });
 
-  return buildApiSuccessResponse({
-    chainIds: parsedChainIds.value,
-    ...inventory
+      return buildApiSuccessResponse({
+        chainIds: parsedChainIds.value,
+        ...inventory
+      });
+    }
   });
 });
 

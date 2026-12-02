@@ -13,6 +13,7 @@ import { getWebMongoDatabase } from "../../../../lib/mongodb";
 import { withAuthenticatedRoute } from "../../../../lib/api-auth";
 import { decodeUpdatedAtCursor, encodeUpdatedAtCursor } from "../../../../lib/cursor-pagination";
 import { serializeEnrichedCollections } from "../../../../lib/collection-response";
+import { resolveListReadCacheScope, withCachedJsonResponse } from "../../../../lib/read-cache";
 import { parseTokenListInclude, serializeTokenListItems } from "../../../../lib/token-response";
 
 export const dynamic = "force-dynamic";
@@ -82,6 +83,24 @@ function compareSearchItems(left: MixedSearchItem, right: MixedSearchItem): numb
 }
 
 const getHandler = withAuthenticatedRoute(["search:read"], async ({ request }) => {
+  const chainIdParam = Number(request.nextUrl.searchParams.get("chainId"));
+
+  // Scope from the raw parameters: a request whose filters do not validate answers 400, and only
+  // 200 responses are cached.
+  return withCachedJsonResponse({
+    request,
+    namespace: "search",
+    scopes: [
+      resolveListReadCacheScope({
+        chainId: Number.isInteger(chainIdParam) && chainIdParam > 0 ? chainIdParam : undefined,
+        contractAddress: request.nextUrl.searchParams.get("contractAddress")?.trim() || undefined
+      })
+    ],
+    build: () => buildSearchResponse(request)
+  });
+});
+
+async function buildSearchResponse(request: NextRequest): Promise<Response> {
   const parsedQueryResult = searchQuerySchema.safeParse({
     q: request.nextUrl.searchParams.get("q") ?? undefined,
     entity: request.nextUrl.searchParams.get("entity") ?? undefined,
@@ -273,7 +292,7 @@ const getHandler = withAuthenticatedRoute(["search:read"], async ({ request }) =
       nextCursor
     }
   });
-});
+}
 
 export async function GET(request: NextRequest): Promise<Response> {
   return getHandler(request, undefined);

@@ -13,6 +13,7 @@ import { buildValidationErrorResponse, buildValidationIssues, safeDecodeUpdatedA
 import { withAuthenticatedRoute } from "../../../../../../../lib/api-auth";
 import { decodeUpdatedAtCursor, encodeUpdatedAtCursor } from "../../../../../../../lib/cursor-pagination";
 import { getWebMongoDatabase } from "../../../../../../../lib/mongodb";
+import { collectionReadCacheScope, withCachedJsonResponse } from "../../../../../../../lib/read-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -50,89 +51,96 @@ const getHandler = withAuthenticatedRoute<TokenOwnersRouteContext>(["owners:read
     });
   }
 
-  const database = getWebMongoDatabase();
-  const token = await findTokenByIdentity({
-    database,
-    chainId,
-    contractAddress: params.contractAddress,
-    tokenId: params.tokenId
-  });
+  return withCachedJsonResponse({
+    request,
+    namespace: "token-owners",
+    scopes: [collectionReadCacheScope(chainId, params.contractAddress)],
+    build: async () => {
+      const database = getWebMongoDatabase();
+      const token = await findTokenByIdentity({
+        database,
+        chainId,
+        contractAddress: params.contractAddress,
+        tokenId: params.tokenId
+      });
 
-  if (!token) {
-    return buildApiErrorResponse({
-      error: "token_not_found",
-      status: 404
-    });
-  }
-
-  if (token.standard === "erc721") {
-    const ownership = await findErc721OwnershipByToken({
-      database,
-      chainId,
-      contractAddress: params.contractAddress,
-      tokenId: params.tokenId
-    });
-
-    return buildApiSuccessResponse({
-      standard: token.standard,
-      items: ownership ? [serializeErc721OwnershipDocument(ownership)] : [],
-      pageInfo: {
-        limit: parsedQuery.limit,
-        hasMore: false,
-        nextCursor: null
+      if (!token) {
+        return buildApiErrorResponse({
+          error: "token_not_found",
+          status: 404
+        });
       }
-    });
-  }
 
-  if (token.standard !== "erc1155") {
-    return buildApiErrorResponse({
-      error: "unsupported_standard",
-      message: "Holder listing is currently implemented for ERC-721 and ERC-1155 tokens only.",
-      status: 400
-    });
-  }
+      if (token.standard === "erc721") {
+        const ownership = await findErc721OwnershipByToken({
+          database,
+          chainId,
+          contractAddress: params.contractAddress,
+          tokenId: params.tokenId
+        });
 
-  const listParams: {
-    database: ReturnType<typeof getWebMongoDatabase>;
-    chainId: number;
-    contractAddress: string;
-    tokenId: string;
-    limit: number;
-    cursor?: {
-      updatedAt: Date;
-      id: ObjectId;
-    };
-  } = {
-    database,
-    chainId,
-    contractAddress: params.contractAddress,
-    tokenId: params.tokenId,
-    limit: parsedQuery.limit + 1
-  };
+        return buildApiSuccessResponse({
+          standard: token.standard,
+          items: ownership ? [serializeErc721OwnershipDocument(ownership)] : [],
+          pageInfo: {
+            limit: parsedQuery.limit,
+            hasMore: false,
+            nextCursor: null
+          }
+        });
+      }
 
-  if (parsedQuery.cursor) {
-    const cursorResult = safeDecodeUpdatedAtCursor(parsedQuery.cursor);
+      if (token.standard !== "erc1155") {
+        return buildApiErrorResponse({
+          error: "unsupported_standard",
+          message: "Holder listing is currently implemented for ERC-721 and ERC-1155 tokens only.",
+          status: 400
+        });
+      }
 
-    if (!cursorResult.ok) {
-      return cursorResult.response;
-    }
+      const listParams: {
+        database: ReturnType<typeof getWebMongoDatabase>;
+        chainId: number;
+        contractAddress: string;
+        tokenId: string;
+        limit: number;
+        cursor?: {
+          updatedAt: Date;
+          id: ObjectId;
+        };
+      } = {
+        database,
+        chainId,
+        contractAddress: params.contractAddress,
+        tokenId: params.tokenId,
+        limit: parsedQuery.limit + 1
+      };
 
-    listParams.cursor = cursorResult.value;
-  }
+      if (parsedQuery.cursor) {
+        const cursorResult = safeDecodeUpdatedAtCursor(parsedQuery.cursor);
 
-  const balances = await listErc1155Balances(listParams);
-  const hasMore = balances.length > parsedQuery.limit;
-  const pageBalances = hasMore ? balances.slice(0, parsedQuery.limit) : balances;
-  const lastPageBalance = pageBalances.at(-1);
-  const nextCursor = hasMore && lastPageBalance ? encodeUpdatedAtCursor(lastPageBalance) : null;
+        if (!cursorResult.ok) {
+          return cursorResult.response;
+        }
 
-  return buildApiSuccessResponse({
-    standard: token.standard,
-    items: pageBalances.map(serializeErc1155BalanceDocument),
-    pageInfo: {
-      limit: parsedQuery.limit,
-      hasMore,
-      nextCursor
+        listParams.cursor = cursorResult.value;
+      }
+
+      const balances = await listErc1155Balances(listParams);
+      const hasMore = balances.length > parsedQuery.limit;
+      const pageBalances = hasMore ? balances.slice(0, parsedQuery.limit) : balances;
+      const lastPageBalance = pageBalances.at(-1);
+      const nextCursor = hasMore && lastPageBalance ? encodeUpdatedAtCursor(lastPageBalance) : null;
+
+      return buildApiSuccessResponse({
+        standard: token.standard,
+        items: pageBalances.map(serializeErc1155BalanceDocument),
+        pageInfo: {
+          limit: parsedQuery.limit,
+          hasMore,
+          nextCursor
+        }
+      });
     }
   });
 });

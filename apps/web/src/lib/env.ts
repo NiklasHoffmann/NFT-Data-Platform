@@ -53,7 +53,10 @@ const webRuntimeConfigSchema = z.object({
   TOKEN_METADATA_TTL_SECONDS: optionalPositiveIntWithDefault(86_400),
   TOKEN_METADATA_FAILURE_RETRY_SECONDS: optionalPositiveIntWithDefault(21_600),
   READ_REVALIDATION_ENABLED: z.string().default("true"),
-  READ_REVALIDATION_DEBOUNCE_SECONDS: optionalPositiveIntWithDefault(300)
+  READ_REVALIDATION_DEBOUNCE_SECONDS: optionalPositiveIntWithDefault(300),
+  READ_CACHE_ENABLED: z.string().default("true"),
+  READ_CACHE_TTL_SECONDS: optionalPositiveIntWithDefault(60),
+  READ_CACHE_MAX_ENTRY_BYTES: optionalPositiveIntWithDefault(1_048_576)
 }).superRefine((value, context) => {
   const hasAnyBootstrapCredential = Boolean(
     value.API_BOOTSTRAP_CLIENT_ID.trim() || value.API_BOOTSTRAP_KEY.trim() || value.API_BOOTSTRAP_SECRET.trim()
@@ -113,6 +116,9 @@ export type WebRuntimeConfig = {
   tokenMetadataFailureRetrySeconds: number;
   readRevalidationEnabled: boolean;
   readRevalidationDebounceSeconds: number;
+  readCacheEnabled: boolean;
+  readCacheTtlSeconds: number;
+  readCacheMaxEntryBytes: number;
 };
 
 export function getWebRuntimeConfig(): WebRuntimeConfig {
@@ -144,7 +150,10 @@ export function getWebRuntimeConfig(): WebRuntimeConfig {
     tokenMetadataTtlSeconds: parsed.TOKEN_METADATA_TTL_SECONDS,
     tokenMetadataFailureRetrySeconds: parsed.TOKEN_METADATA_FAILURE_RETRY_SECONDS,
     readRevalidationEnabled: parsed.READ_REVALIDATION_ENABLED.trim().toLowerCase() !== "false",
-    readRevalidationDebounceSeconds: parsed.READ_REVALIDATION_DEBOUNCE_SECONDS
+    readRevalidationDebounceSeconds: parsed.READ_REVALIDATION_DEBOUNCE_SECONDS,
+    readCacheEnabled: parsed.READ_CACHE_ENABLED.trim().toLowerCase() !== "false",
+    readCacheTtlSeconds: parsed.READ_CACHE_TTL_SECONDS,
+    readCacheMaxEntryBytes: parsed.READ_CACHE_MAX_ENTRY_BYTES
   };
 }
 

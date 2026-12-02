@@ -45,7 +45,7 @@ import {
   upsertQueueBackedJobState,
   upsertToken
 } from "@nft-platform/db";
-import { queueNames, type QueueName } from "@nft-platform/queue";
+import { bumpReadCacheGenerations, queueNames, type QueueName } from "@nft-platform/queue";
 import {
   buildQueueAddOptions,
   refreshCollectionJobSchema,
@@ -115,6 +115,8 @@ export async function processQueueJob(params: {
   try {
     const result = await dispatchJob(params.queueName, params.job, params.context);
 
+    await invalidateReadCacheForJob(params.job, params.context);
+
     await upsertQueueBackedJobState(params.context.database, {
       queueJobId,
       type: params.queueName,
@@ -127,6 +129,9 @@ export async function processQueueJob(params: {
 
     return result;
   } catch (error) {
+    // A job that throws part-way may already have written token or collection state.
+    await invalidateReadCacheForJob(params.job, params.context);
+
     const shouldRetry = isRetryableQueueError(error) && hasRemainingAttempts(params.job);
 
     await upsertQueueBackedJobState(params.context.database, {
@@ -140,6 +145,33 @@ export async function processQueueJob(params: {
     });
 
     throw error;
+  }
+}
+
+/**
+ * Every job payload names one collection, and every job may have changed what the read API shows
+ * for it, so the read cache generations for that collection (and the global one) are bumped once
+ * the job is done. A Redis error here must not fail a job whose database writes already landed;
+ * the read cache TTL bounds how long the old entries survive instead.
+ */
+async function invalidateReadCacheForJob(job: Job, context: JobProcessingContext): Promise<void> {
+  const data = job.data as { chainId?: unknown; contractAddress?: unknown } | undefined;
+
+  if (typeof data?.chainId !== "number" || typeof data.contractAddress !== "string") {
+    return;
+  }
+
+  try {
+    await bumpReadCacheGenerations(context.redisConnection, [
+      { chainId: data.chainId, contractAddress: data.contractAddress }
+    ]);
+  } catch (error) {
+    console.warn("[worker] read cache invalidation failed", {
+      jobId: job.id,
+      chainId: data.chainId,
+      contractAddress: data.contractAddress,
+      error
+    });
   }
 }
 
