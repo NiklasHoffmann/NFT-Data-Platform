@@ -259,6 +259,7 @@ Use `docker-compose.yml` for MongoDB, Redis, and MinIO, then run the web and wor
 
 - public `web`
 - internal `worker`
+- internal `backup` (daily MongoDB dump and media copy to an off-site S3 bucket, with a restore script)
 
 This setup keeps deploys fast by restarting only application containers. Data services stay online in separate managed services (or separate Coolify resources).
 

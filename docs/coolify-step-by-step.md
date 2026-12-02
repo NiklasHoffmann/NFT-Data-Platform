@@ -1,6 +1,6 @@
 # Coolify Step-by-Step Deployment (App-Only + External Services)
 
-This guide deploys the application (`web` + `worker`) separately from MongoDB, Redis, and the object store so app deploys are fast and do not restart data services.
+This guide deploys the application (`web` + `worker` + `backup`) separately from MongoDB, Redis, and the object store so app deploys are fast and do not restart data services.
 
 The object store is RustFS. The application only talks S3, so any S3-compatible store works; the step-by-step values below are for RustFS.
 
@@ -271,7 +271,75 @@ $env:API_BOOTSTRAP_SCOPES = "collections:read,tokens:read,owners:read,search:rea
 npm run db:init
 ```
 
-## 7. Validation Checklist
+## 7. Backups
+
+The `backup` service in `docker-compose.coolify.yml` dumps the database once a day to an S3
+bucket outside this server, and optionally copies the media bucket next to it. Redis needs no
+backup: it only holds queues, locks and the read cache, and keeps `appendonly yes` for restarts.
+
+### Set up the target (Hetzner Object Storage)
+
+1. In the Hetzner Console create a bucket for backups, e.g. `nft-data-backup`, private.
+   Put it in a different location than the media bucket (media in `fsn1`, backups in `nbg1`),
+   so one location failing never takes both.
+2. Create S3 credentials for it. Hetzner keys apply to the whole project, so if the project
+   holds other buckets, use a separate Hetzner project for backups to keep this key from
+   reaching them.
+3. Optional: enable versioning or object lock on the bucket. A stolen key can then not
+   erase the history.
+4. Set the variables on the Coolify application (see `.env.coolify.example`):
+   - `BACKUP_S3_ENDPOINT=https://nbg1.your-objectstorage.com`, `BACKUP_S3_REGION=nbg1`
+   - `BACKUP_S3_ACCESS_KEY`, `BACKUP_S3_SECRET_KEY`, `BACKUP_S3_BUCKET`
+   - `MEDIA_BACKUP_ENABLED=true` to copy the media bucket as well
+   - optional: `BACKUP_HOUR_UTC` (default `2`), `BACKUP_RETENTION_DAYS` (default `14`)
+5. Redeploy. The service runs one backup right after start (`BACKUP_RUN_ON_START=true`), so
+   its logs show `backup_finished` within a minute or two, and Coolify shows it healthy.
+
+Layout in the bucket:
+
+```
+<bucket>/<BACKUP_S3_PREFIX>/mongo/nft_data_platform-2026-12-03T02-00-00Z.archive.gz
+<bucket>/<BACKUP_S3_PREFIX>/media/<same keys as the media bucket>
+```
+
+Dumps older than `BACKUP_RETENTION_DAYS` are deleted after each successful run, never after a
+failed one. The media copy only adds and updates objects and never deletes, so an object
+removed from the media bucket stays in the backup.
+
+### When it fails
+
+Every step logs one JSON line (`mongo_dump_started`, `mongo_dump_uploaded`, `backup_finished`,
+or `backup_not_configured` / `mongo_dump_failed`). A failed run leaves no partial archive and
+makes the container unhealthy at once; it also turns unhealthy when the last success is older
+than 26 hours. The next attempt is at the next daily slot, or immediately after a restart.
+
+### Restore
+
+Run these in the Coolify terminal of the `backup` container. The restore target is never taken
+from `MONGODB_URI`; it must be named in `RESTORE_MONGODB_URI`, so a test cannot overwrite
+production by accident.
+
+```sh
+restore.sh list
+
+# Restore test next to production: the latest dump into a separate database
+RESTORE_MONGODB_URI="$MONGODB_URI" RESTORE_DATABASE=nft_restore_test restore.sh latest
+
+# Real restore over production, dropping each collection first
+RESTORE_MONGODB_URI="$MONGODB_URI" RESTORE_DROP=true restore.sh nft_data_platform-<timestamp>.archive.gz
+```
+
+Indexes come back with the dump. After a real restore, run `npm run db:init` once (step 6) to
+reapply validators and retention, then check `GET /api/health`. Drop the test database again
+with `db.getSiblingDB("nft_restore_test").dropDatabase()`.
+
+Media is restored with rclone from any machine, e.g.
+`rclone copy hetzner:<bucket>/<prefix>/media rustfs:nft-media`. Media can also be rebuilt from
+the original sources with `npm run media:remirror` (step 4), which is slower but needs no backup.
+
+Do a restore test once after setting this up, and again after major MongoDB upgrades.
+
+## 8. Validation Checklist
 
 1. `GET /api/health/live` returns `200` quickly.
 2. `GET /api/health` returns all dependencies as `ok`.
@@ -283,8 +351,10 @@ npm run db:init
 7. Check the `background` block of `GET /api/health` against what you intended. A `liveWorkerCount`
    of `0`, or indexing switches that are off when you meant them to be on, is the failure mode that
    produces no error anywhere else.
+8. The `backup` container is healthy and its logs show `backup_finished`; `restore.sh list` shows
+   at least one dump (step 7).
 
-## 8. Common Misconfigurations
+## 9. Common Misconfigurations
 
 1. Object store app configured with port `80` or mapping `3000:3000`.
 2. Leftover pre-deploy command like `php artisan migrate`.
