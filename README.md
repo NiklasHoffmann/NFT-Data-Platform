@@ -205,6 +205,7 @@ Legacy `RPC_MAINNET_URL` and `RPC_SEPOLIA_URL` names are still accepted in code 
 - `GET /api/health/db` — MongoDB dependency status
 - `GET /api/health/redis` — Redis dependency status
 - `GET /api/health/storage` — object storage dependency status, via `HeadBucket`
+- `GET /api/health/worker` — `503` when no worker heartbeat arrived in the last 2 minutes
 - `GET /api/media?url=...` — storage-constrained media proxy for previews
 
 ## Representative APIs

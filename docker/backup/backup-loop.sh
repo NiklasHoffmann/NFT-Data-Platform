@@ -12,11 +12,25 @@ BACKUP_HOUR_UTC="${BACKUP_HOUR_UTC:-2}"
 touch "$BACKUP_MARKER_STARTED"
 rm -f "$BACKUP_MARKER_SUCCESS" "$BACKUP_MARKER_FAILURE"
 
+# Optional: report each run to an external heartbeat monitor (Better Stack, Healthchecks.io).
+# Success pings the URL, a failure pings URL/fail, and a missing ping raises the monitor's own
+# alarm, so a stopped container is noticed too. A failed ping never fails the backup.
+ping_heartbeat() {
+  local url="${BACKUP_HEARTBEAT_URL:-}"
+  [ -n "$url" ] || return 0
+  [ "$1" = "fail" ] && url="${url%/}/fail"
+  if ! curl -fsS -m 10 --retry 3 -o /dev/null "$url" 2>/dev/null; then
+    log warn backup_heartbeat_failed "could not reach the heartbeat URL"
+  fi
+}
+
 run_once() {
   if /usr/local/bin/backup-run.sh; then
     touch "$BACKUP_MARKER_SUCCESS"
+    ping_heartbeat ok
   else
     touch "$BACKUP_MARKER_FAILURE"
+    ping_heartbeat fail
   fi
 }
 

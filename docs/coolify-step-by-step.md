@@ -340,7 +340,50 @@ the original sources with `npm run media:remirror` (step 4), which is slower but
 
 Do a restore test once after setting this up, and again after major MongoDB upgrades.
 
-## 8. Validation Checklist
+## 8. Monitoring and Alerts
+
+Coolify only sees containers from the inside of this server. An outage of the whole server, the
+proxy or DNS needs a check from outside, so these monitors run at an external service. The steps
+use Better Stack (free plan); any uptime service that checks HTTP status codes and supports
+heartbeats works the same way.
+
+### Uptime monitors
+
+Create one monitor per URL, type "URL returns HTTP status other than 2xx", alerting by e-mail (or
+the app, Slack, Telegram):
+
+| URL | What it catches |
+| --- | --- |
+| `https://<domain>/api/health/live` | web down, proxy or DNS broken, server offline |
+| `https://<domain>/api/health` | MongoDB, Redis or object storage unreachable (`503`) |
+| `https://<domain>/api/health/worker` | no worker heartbeat for 2 minutes: worker stopped, crashed or hung (`503`) |
+
+Use the shortest interval the plan allows for `/api/health/live` and 3 to 5 minutes for the others.
+All three are public and count against `PUBLIC_READ_RATE_LIMIT_PER_MINUTE` per IP, which these
+intervals stay far below. `/api/health` deliberately ignores the worker, so the worker needs its
+own monitor.
+
+### Backup heartbeat
+
+1. In Better Stack create a heartbeat, period 1 day, grace period 2 hours.
+2. Put its URL into `BACKUP_HEARTBEAT_URL` on the Coolify application and redeploy.
+
+The `backup` service then pings the URL after each successful run and `<URL>/fail` after a failed
+one. A failed run alerts at once, a container that stopped running alerts when the ping is overdue.
+Without the variable nothing is sent.
+
+### Coolify notifications
+
+In Coolify, under Notifications, connect e-mail (or Telegram, Discord) and enable at least
+"Deployment failed" and "Container status changed". This catches a failed build and the
+`backup` container turning unhealthy, even before the external heartbeat is due.
+
+### Test it once
+
+Stop the `worker` service in Coolify. Within about 5 minutes `/api/health/worker` answers `503`
+and the alarm arrives. Start the worker again and the monitor recovers on its own.
+
+## 9. Validation Checklist
 
 1. `GET /api/health/live` returns `200` quickly.
    Coolify should show the resource as "Running (healthy)". Both services carry a Docker
@@ -357,8 +400,10 @@ Do a restore test once after setting this up, and again after major MongoDB upgr
    produces no error anywhere else.
 8. The `backup` container is healthy and its logs show `backup_finished`; `restore.sh list` shows
    at least one dump (step 7).
+9. `GET /api/health/worker` returns `200`, and the external monitors and the backup heartbeat
+   are green (step 8).
 
-## 9. Common Misconfigurations
+## 10. Common Misconfigurations
 
 1. Object store app configured with port `80` or mapping `3000:3000`.
 2. Leftover pre-deploy command like `php artisan migrate`.
