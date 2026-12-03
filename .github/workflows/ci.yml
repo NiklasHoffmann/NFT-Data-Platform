@@ -50,10 +50,9 @@ jobs:
       # reports every problem instead of one per round trip. Any failure still
       # fails the job.
       #
-      # The audit fails on critical advisories in production dependencies. Raise it to high
-      # once zod 4 is in.
+      # The audit fails on high and critical advisories in production dependencies.
       - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=critical
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Lint
         if: ${{ !cancelled() }}
