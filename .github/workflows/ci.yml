@@ -46,10 +46,17 @@ jobs:
           restore-keys: |
             next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
-      # The four steps below run even when an earlier one fails, so a single run
+      # The steps below run even when an earlier one fails, so a single run
       # reports every problem instead of one per round trip. Any failure still
       # fails the job.
+      #
+      # The audit fails on critical advisories in production dependencies. Raise it to high
+      # once zod 4 is in.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=critical
+
       - name: Lint
+        if: ${{ !cancelled() }}
         run: npm run lint
 
       - name: Typecheck
