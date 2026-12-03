@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Same major version as the production MongoDB (docs/coolify-step-by-step.md, step 2), so
 # mongodump and mongorestore match the server they talk to.
-FROM mongo:8.0
+FROM mongo:8.2
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends rclone ca-certificates \
