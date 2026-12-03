@@ -134,14 +134,36 @@ export function isTimestampFresh(params: {
   return deltaMs <= params.maxSkewSeconds * 1000;
 }
 
-export function resolveRequestIp(headers: Headers | Record<string, string | string[] | undefined>): string | null {
-  const forwardedFor = getHeaderValue(headers, "x-forwarded-for");
+/**
+ * The client IP as seen by the proxies in front of the app. Each proxy appends the address it
+ * received the request from to `X-Forwarded-For`, so only the last `trustedProxyHops` entries
+ * were written by infrastructure we run; anything to their left came from the client and can
+ * be forged. With one proxy (Traefik in Coolify) the client is the last entry, behind a CDN
+ * plus Traefik the second to last, and so on. 0 means no proxy: forwarded headers are ignored.
+ */
+export function resolveRequestIp(
+  headers: Headers | Record<string, string | string[] | undefined>,
+  options: { trustedProxyHops?: number } = {}
+): string | null {
+  const trustedProxyHops = Math.max(0, Math.floor(options.trustedProxyHops ?? 1));
 
-  if (forwardedFor) {
-    return forwardedFor.split(",")[0]?.trim() ?? null;
+  if (trustedProxyHops === 0) {
+    return null;
   }
 
-  return getHeaderValue(headers, "x-real-ip") ?? null;
+  const forwardedFor = getHeaderValue(headers, "x-forwarded-for");
+  const entries = (forwardedFor ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+
+  if (entries.length > 0) {
+    // Fewer entries than hops means a proxy in the chain did not append; the leftmost entry
+    // is then the closest thing to the client that our own proxies wrote.
+    return entries[Math.max(0, entries.length - trustedProxyHops)] ?? null;
+  }
+
+  return getHeaderValue(headers, "x-real-ip")?.trim() || null;
 }
 
 export function isIpAllowed(ip: string | null, allowedIps: string[]): boolean {
