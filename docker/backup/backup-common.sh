@@ -24,6 +24,12 @@ log() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$event" "$detail"
 }
 
+# Last lines of a tool's stderr on one line, with credentials in URIs masked, for a log detail.
+error_summary() {
+  grep -v '^[[:space:]]*$' "$1" | tail -n 3 \
+    | sed -E 's#(://)[^/@[:space:]]+@#\1***@#g' | tr '\n' ' ' | cut -c1-600
+}
+
 require_env() {
   local missing=() name
   for name in "$@"; do

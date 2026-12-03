@@ -15,11 +15,26 @@ target="${BACKUP_MONGO_DIR}/${archive_name}"
 log info mongo_dump_started "$archive_name"
 
 # Streamed straight to the bucket, so the container needs no disk for the dump. A failed
-# dump would otherwise leave a truncated archive that looks like a good one.
-if ! mongodump --uri="$MONGODB_URI" --db="$MONGODB_DATABASE" --archive --gzip --quiet \
-  | rclone rcat "$target"; then
+# dump would otherwise leave a truncated archive that looks like a good one. Each side's
+# stderr is kept so a failure says which side broke and why.
+dump_errors="$(mktemp)"
+upload_errors="$(mktemp)"
+trap 'rm -f "$dump_errors" "$upload_errors"' EXIT
+
+set +e
+mongodump --uri="$MONGODB_URI" --db="$MONGODB_DATABASE" --archive --gzip 2>"$dump_errors" \
+  | rclone rcat "$target" 2>"$upload_errors"
+statuses=("${PIPESTATUS[@]}")
+set -e
+
+if [ "${statuses[0]}" -ne 0 ] || [ "${statuses[1]}" -ne 0 ]; then
   rclone deletefile "$target" >/dev/null 2>&1 || true
-  log error mongo_dump_failed "$archive_name"
+  if [ "${statuses[1]}" -ne 0 ]; then
+    log error backup_upload_failed "$(error_summary "$upload_errors")"
+  fi
+  if [ "${statuses[0]}" -ne 0 ]; then
+    log error mongo_dump_failed "$(error_summary "$dump_errors")"
+  fi
   exit 1
 fi
 
