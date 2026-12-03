@@ -22,7 +22,7 @@
     "@nft-platform/storage": "file:../../packages/storage",
     "bullmq": "^5.46.1",
     "ioredis": "^5.4.2",
-    "next": "^15.5.29",
+    "next": "^16.4.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zod": "^3.24.2"
