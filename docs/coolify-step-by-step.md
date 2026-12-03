@@ -378,6 +378,25 @@ In Coolify, under Notifications, connect e-mail (or Telegram, Discord) and enabl
 "Deployment failed" and "Container status changed". This catches a failed build and the
 `backup` container turning unhealthy, even before the external heartbeat is due.
 
+### Error tracking (Sentry)
+
+1. At sentry.io create a project of type "Node.js" (one project for web and worker is enough;
+   the events carry `server_name: worker` or the web host to tell them apart).
+2. Copy its DSN into `SENTRY_DSN` on the Coolify application and redeploy. Optionally set
+   `SENTRY_ENVIRONMENT` (default `production`).
+3. In Sentry, under Alerts, keep the default "new issue" alert and route it to your e-mail.
+
+What gets reported, only while `SENTRY_DSN` is set:
+
+- web: uncaught errors in API routes and server components, plus every `logger.error`
+  (for example MongoDB or Redis failures behind a `500`);
+- worker: a job that failed on its last attempt (retries are not reported), queue
+  connection errors, failed chain-indexing and metadata-sweep runs, a crash on start.
+
+Only errors are sent, no performance traces, and no browser SDK runs on the public pages. Values
+under credential-like keys and passwords in connection strings are replaced before an event leaves
+the server, the same rule the logs follow.
+
 ### Test it once
 
 Stop the `worker` service in Coolify. Within about 5 minutes `/api/health/worker` answers `503`
@@ -401,7 +420,8 @@ and the alarm arrives. Start the worker again and the monitor recovers on its ow
 8. The `backup` container is healthy and its logs show `backup_finished`; `restore.sh list` shows
    at least one dump (step 7).
 9. `GET /api/health/worker` returns `200`, and the external monitors and the backup heartbeat
-   are green (step 8).
+   are green (step 8). With `SENTRY_DSN` set, the Sentry project shows no
+   unexpected issues.
 
 ## 10. Common Misconfigurations
 

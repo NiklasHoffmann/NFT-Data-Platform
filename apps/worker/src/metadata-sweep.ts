@@ -16,6 +16,7 @@ import {
   refreshTokenJobSchema
 } from "@nft-platform/queue";
 import type { MetadataSweepRuntimeConfig } from "./env";
+import { captureWorkerError } from "./error-tracking";
 
 type MetadataSweepLoopParams = {
   database: Db;
@@ -54,6 +55,7 @@ export function startMetadataSweepLoop(params: MetadataSweepLoopParams): () => P
       await sweepOnce({ params, tokenQueue, collectionQueue, instanceId });
     } catch (error) {
       console.error("[metadata-sweep] sweep failed", error);
+      captureWorkerError(error, { source: "metadata-sweep" });
     } finally {
       sweeping = false;
     }

@@ -6,6 +6,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
       PORT: 3000
       APP_BASE_URL: ${APP_BASE_URL:?}
       MONGODB_URI: ${MONGODB_URI:?}
@@ -76,6 +78,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
       REDIS_URL: ${REDIS_URL:?}
       MONGODB_URI: ${MONGODB_URI:?}
       MONGODB_DATABASE: ${MONGODB_DATABASE:-nft_data_platform}
