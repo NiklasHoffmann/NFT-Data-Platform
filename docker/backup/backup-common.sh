@@ -101,4 +101,9 @@ configure_media_remote() {
   # The app's storage client runs in path style (see .env.coolify.example).
   export RCLONE_CONFIG_MEDIA_FORCE_PATH_STYLE=true
   export RCLONE_CONFIG_MEDIA_NO_CHECK_BUCKET=true
+  # RustFS can serve stored objects gzip-compressed (Content-Encoding: gzip) while listing
+  # the original size and MD5. Without decompressing, rclone uploads the compressed bytes
+  # under the original size and checksum, which the target rejects with BadDigest, and the
+  # backup would hold gzip data instead of the media file.
+  export RCLONE_CONFIG_MEDIA_DECOMPRESS=true
 }
