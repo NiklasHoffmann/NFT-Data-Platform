@@ -23,7 +23,7 @@ describe("buildValidationIssues", () => {
     expect(buildValidationIssues(result.error)).toEqual([
       {
         path: "items.0.tokenId",
-        message: "String must contain at least 1 character(s)"
+        message: "Too small: expected string to have >=1 characters"
       }
     ]);
   });
