@@ -23,10 +23,10 @@ jobs:
 
     steps:
       - name: Check out the repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           # Matches the runtime in apps/web/Dockerfile and apps/worker/Dockerfile.
           node-version: '20'
@@ -39,7 +39,7 @@ jobs:
       # everything on every run. The key changes whenever sources change, so a
       # stale cache is never used for more than a warm start.
       - name: Restore the Next build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: apps/web/.next/cache
           key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('apps/**/*.ts', 'apps/**/*.tsx', 'packages/**/*.ts') }}
