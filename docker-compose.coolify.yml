@@ -138,5 +138,43 @@ services:
     networks:
       - public
 
+  # Daily MongoDB dump (and optionally a copy of the media bucket) to an off-site S3 bucket,
+  # see docs/coolify-step-by-step.md, "Backups". The BACKUP_* variables are deliberately not
+  # required (:?): a missing backup target must not block deploying the app. The container then
+  # logs backup_not_configured and reports itself unhealthy, which Coolify shows.
+  backup:
+    build:
+      context: .
+      dockerfile: docker/backup/Dockerfile
+    restart: unless-stopped
+    environment:
+      MONGODB_URI: ${MONGODB_URI:?}
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-nft_data_platform}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-fsn1}
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-nft-data-platform}
+      BACKUP_S3_FORCE_PATH_STYLE: ${BACKUP_S3_FORCE_PATH_STYLE:-false}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_RUN_ON_START: ${BACKUP_RUN_ON_START:-true}
+      MEDIA_BACKUP_ENABLED: ${MEDIA_BACKUP_ENABLED:-false}
+      S3_ENDPOINT: ${S3_ENDPOINT:?}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?}
+      S3_BUCKET: ${S3_BUCKET:-nft-media}
+    # Healthy while the last run succeeded within 26 hours; unhealthy at once after a failed run.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/backup-healthcheck.sh"]
+      start_period: 5m
+      interval: 5m
+      timeout: 10s
+      retries: 1
+    networks:
+      - public
+
 networks:
   public:
