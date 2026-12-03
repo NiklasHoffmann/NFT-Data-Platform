@@ -59,7 +59,15 @@ if [ "${MEDIA_BACKUP_ENABLED:-false}" = "true" ]; then
   log info media_copy_started "${S3_BUCKET}"
   # copy, not sync: an object deleted or overwritten by mistake in the media bucket stays in
   # the backup. Media keys are deterministic, so unchanged objects are skipped.
-  rclone copy --fast-list --transfers 8 --checkers 16 "media:${S3_BUCKET}" "$BACKUP_MEDIA_DIR"
+  # --ignore-checksum: rclone sends the source ETag as Content-MD5 on every upload. RustFS
+  # does not always return the content MD5 as ETag, and Hetzner then rejects every object
+  # with BadDigest. Transfer integrity still comes from TLS and the size check.
+  if ! rclone copy --fast-list --transfers 8 --checkers 16 --ignore-checksum \
+    "media:${S3_BUCKET}" "$BACKUP_MEDIA_DIR"; then
+    # The dump above is already safe; this marks the run failed so the healthcheck shows it.
+    log error media_copy_failed "${S3_BUCKET}, see the rclone errors above"
+    exit 1
+  fi
   log info media_copy_finished "${S3_BUCKET}"
 fi
 
