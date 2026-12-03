@@ -89,3 +89,6 @@ function stripWrappingQuotes(value: string): string {
 
   return value;
 }
+
+export * from "./sentry";
+

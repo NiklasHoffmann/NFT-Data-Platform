@@ -12,6 +12,12 @@ import { queueNames, type QueueName } from "@nft-platform/queue";
 import { loadLocalEnvFiles } from "@nft-platform/runtime";
 import { startChainIndexingLoop } from "./chain-indexing";
 import { getWorkerRuntimeConfig } from "./env";
+import {
+  captureWorkerError,
+  flushErrorTracking,
+  initErrorTracking,
+  isFinalAttempt
+} from "./error-tracking";
 import { startWorkerHeartbeat } from "./heartbeat";
 import { startMetadataSweepLoop } from "./metadata-sweep";
 import { configureMetadataFetchTimeout, processQueueJob } from "./jobs/processors";
@@ -19,6 +25,8 @@ import { configureMetadataFetchTimeout, processQueueJob } from "./jobs/processor
 loadLocalEnvFiles({
   roots: [resolve(dirname(fileURLToPath(import.meta.url)), "../../../")]
 });
+
+initErrorTracking();
 
 async function bootstrap(): Promise<void> {
   const config = getWorkerRuntimeConfig();
@@ -141,6 +149,18 @@ async function bootstrap(): Promise<void> {
 
     worker.on("error", (error) => {
       console.error(`[worker] error: ${worker.name}`, error);
+      captureWorkerError(error, { source: "worker", extra: { queue: worker.name } });
+    });
+
+    worker.on("failed", (job, error) => {
+      if (!job || !isFinalAttempt(job)) {
+        return;
+      }
+
+      captureWorkerError(error, {
+        source: "job",
+        extra: { queue: worker.name, jobName: job.name, jobId: job.id, attemptsMade: job.attemptsMade }
+      });
     });
   });
 
@@ -155,6 +175,7 @@ async function bootstrap(): Promise<void> {
       uri: config.mongodbUri,
       appName: "nft-platform-worker"
     });
+    await flushErrorTracking();
     process.exit(0);
   };
 
@@ -226,7 +247,9 @@ function buildWorkerRateLimiter(config: {
   };
 }
 
-bootstrap().catch((error) => {
+bootstrap().catch(async (error) => {
   console.error("[worker] bootstrap failed", error);
+  captureWorkerError(error, { source: "bootstrap" });
+  await flushErrorTracking();
   process.exit(1);
 });

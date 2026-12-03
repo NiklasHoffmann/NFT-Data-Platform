@@ -15,6 +15,7 @@ import {
   type ReindexRangeJob
 } from "@nft-platform/queue";
 import type { ChainIndexingRuntimeConfig } from "./env";
+import { captureWorkerError } from "./error-tracking";
 
 const indexingLockKey = "chain-indexing:lock";
 
@@ -47,6 +48,7 @@ export function startChainIndexingLoop(params: ChainIndexingLoopParams): () => P
       await pollCollections(params, queue);
     } catch (error) {
       console.error("[chain-indexing] poll failed", error);
+      captureWorkerError(error, { source: "chain-indexing" });
     } finally {
       polling = false;
     }
