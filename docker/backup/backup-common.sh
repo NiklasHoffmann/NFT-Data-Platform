@@ -30,6 +30,28 @@ error_summary() {
     | sed -E 's#(://)[^/@[:space:]]+@#\1***@#g' | tr '\n' ' ' | cut -c1-600
 }
 
+# mongodump and mongorestore authenticate against --db when a URI names no authSource,
+# while the Node driver the app uses falls back to the database in the URI path, or admin.
+# A URI that works for the app (root user, no authSource) would fail here, so apply the
+# driver's rule. Prints the extra flag, or nothing when the URI already decides.
+mongo_auth_args() {
+  local uri="$1" rest path_database
+  case "$uri" in
+    *authSource=*) return 0 ;;
+  esac
+  rest="${uri#*://}"
+  case "$rest" in
+    *@*) ;;
+    *) return 0 ;;
+  esac
+  rest="${rest#*@}"
+  path_database=""
+  case "$rest" in
+    */*) path_database="${rest#*/}"; path_database="${path_database%%\?*}" ;;
+  esac
+  printf -- '--authenticationDatabase=%s' "${path_database:-admin}"
+}
+
 require_env() {
   local missing=() name
   for name in "$@"; do

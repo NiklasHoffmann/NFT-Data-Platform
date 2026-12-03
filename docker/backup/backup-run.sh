@@ -22,7 +22,7 @@ upload_errors="$(mktemp)"
 trap 'rm -f "$dump_errors" "$upload_errors"' EXIT
 
 set +e
-mongodump --uri="$MONGODB_URI" --db="$MONGODB_DATABASE" --archive --gzip 2>"$dump_errors" \
+mongodump --uri="$MONGODB_URI" $(mongo_auth_args "$MONGODB_URI") --db="$MONGODB_DATABASE" --archive --gzip 2>"$dump_errors" \
   | rclone rcat "$target" 2>"$upload_errors"
 statuses=("${PIPESTATUS[@]}")
 set -e

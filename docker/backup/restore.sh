@@ -58,6 +58,11 @@ restore_args=(
   --nsTo="${target_database}.*"
 )
 
+auth_arg="$(mongo_auth_args "$RESTORE_MONGODB_URI")"
+if [ -n "$auth_arg" ]; then
+  restore_args+=("$auth_arg")
+fi
+
 if [ "${RESTORE_DROP:-false}" = "true" ]; then
   restore_args+=(--drop)
 fi
