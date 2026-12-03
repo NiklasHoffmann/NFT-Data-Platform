@@ -4,7 +4,7 @@
 FROM mongo:8.0
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends rclone ca-certificates \
+  && apt-get install -y --no-install-recommends rclone ca-certificates curl \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /etc/rclone && touch /etc/rclone/rclone.conf
 
