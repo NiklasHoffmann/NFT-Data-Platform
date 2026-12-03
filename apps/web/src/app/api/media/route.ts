@@ -3,6 +3,13 @@ import type { NextRequest } from "next/server";
 import { buildApiErrorResponse } from "../../../lib/api-response";
 import { getWebRuntimeConfig } from "../../../lib/env";
 import {
+  decodeStorageObjectKey,
+  exceedsDeclaredLength,
+  isAllowedMediaContentType,
+  isRedirectStatus,
+  limitBodyStream
+} from "../../../lib/media-proxy";
+import {
   attachPublicRateLimitHeaders,
   consumePublicRateLimit,
   type PublicRateLimitResult
@@ -74,6 +81,7 @@ export async function GET(request: NextRequest): Promise<Response> {
 
   if (storageObjectKey && hasConfiguredStorageCredentials(config)) {
     const storageResponse = await fetchStorageObject({
+      maxBytes: config.mediaProxyMaxBytes,
       endpoint: config.storageEndpoint,
       region: config.storageRegion,
       accessKey: config.storageAccessKey,
@@ -88,10 +96,12 @@ export async function GET(request: NextRequest): Promise<Response> {
     }
   }
 
+  // Only our own media base is ever fetched here (see isAllowedMediaProxyTarget), and
+  // a redirect must not be able to move the request anywhere else.
   const upstream = await fetch(targetUrl, {
     method: "GET",
     headers: buildUpstreamHeaders(request),
-    redirect: "follow",
+    redirect: "manual",
     signal: AbortSignal.timeout(mediaProxyTimeoutMs)
   }).catch((error) => error);
 
@@ -117,6 +127,18 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
   }
 
+  if (isRedirectStatus(upstream.status)) {
+    await upstream.body?.cancel().catch(() => undefined);
+    return finalizeResponse(
+      buildApiErrorResponse({
+        error: "upstream_redirect_refused",
+        message: "Media proxy does not follow redirects.",
+        status: 502
+      }),
+      rateLimit
+    );
+  }
+
   const responseHeaders = new Headers();
 
   for (const headerName of passthroughHeaders) {
@@ -127,14 +149,73 @@ export async function GET(request: NextRequest): Promise<Response> {
     }
   }
 
-  responseHeaders.set("x-media-proxy", "1");
-  responseHeaders.set("x-content-type-options", "nosniff");
+  return finalizeResponse(
+    buildGuardedMediaResponse({
+      status: upstream.status,
+      statusText: upstream.statusText,
+      headers: responseHeaders,
+      body: upstream.body,
+      maxBytes: config.mediaProxyMaxBytes
+    }),
+    rateLimit
+  );
+}
 
-  return finalizeResponse(new Response(upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: responseHeaders
-  }), rateLimit);
+/**
+ * Applies the proxy's own limits to whatever came back: only media types, a size cap
+ * that holds even without Content-Length, and headers that stop a browser from
+ * treating the body as a document.
+ */
+function buildGuardedMediaResponse(params: {
+  status: number;
+  statusText?: string;
+  headers: Headers;
+  body: ReadableStream<Uint8Array> | null;
+  maxBytes: number;
+}): Response {
+  const isSuccess = params.status === 200 || params.status === 206;
+
+  if (!isSuccess) {
+    // Error bodies from storage can be HTML or XML; only the status is passed on.
+    void params.body?.cancel().catch(() => undefined);
+    return buildApiErrorResponse({
+      error: params.status === 404 ? "media_not_found" : "upstream_media_error",
+      message: `Media upstream answered with status ${params.status}.`,
+      status: params.status >= 400 && params.status < 600 ? params.status : 502
+    });
+  }
+
+  if (!isAllowedMediaContentType(params.headers.get("content-type"))) {
+    void params.body?.cancel().catch(() => undefined);
+    return buildApiErrorResponse({
+      error: "unsupported_media_type",
+      message: "Media proxy only serves image, video, audio and model content.",
+      status: 415
+    });
+  }
+
+  if (exceedsDeclaredLength(params.headers.get("content-length"), params.maxBytes)) {
+    void params.body?.cancel().catch(() => undefined);
+    return buildApiErrorResponse({
+      error: "media_too_large",
+      message: "Media asset exceeds the proxy size limit.",
+      status: 413
+    });
+  }
+
+  if (!params.headers.get("content-type")) {
+    params.headers.set("content-type", "application/octet-stream");
+  }
+
+  params.headers.set("x-media-proxy", "1");
+  params.headers.set("x-content-type-options", "nosniff");
+  params.headers.set("content-security-policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'");
+
+  return new Response(params.body ? limitBodyStream(params.body, params.maxBytes) : null, {
+    status: params.status,
+    ...(params.statusText ? { statusText: params.statusText } : {}),
+    headers: params.headers
+  });
 }
 
 function buildUpstreamHeaders(request: NextRequest): Headers {
@@ -186,6 +267,7 @@ function isAllowedMediaProxyTarget(target: string): boolean {
 }
 
 async function fetchStorageObject(params: {
+  maxBytes: number;
   endpoint: string;
   region: string;
   accessKey: string;
@@ -257,12 +339,11 @@ async function fetchStorageObject(params: {
     }
   }
 
-  responseHeaders.set("x-media-proxy", "1");
-  responseHeaders.set("x-content-type-options", "nosniff");
-
-  return new Response(body, {
+  return buildGuardedMediaResponse({
     status: result.$metadata.httpStatusCode ?? 200,
-    headers: responseHeaders
+    headers: responseHeaders,
+    body,
+    maxBytes: params.maxBytes
   });
 }
 
@@ -289,7 +370,7 @@ function resolveStorageObjectKey(params: {
     return null;
   }
 
-  return decodeURIComponent(target.pathname.slice(normalizedMediaBasePath.length));
+  return decodeStorageObjectKey(target.pathname.slice(normalizedMediaBasePath.length));
 }
 
 function hasConfiguredStorageCredentials(config: ReturnType<typeof getWebRuntimeConfig>): boolean {

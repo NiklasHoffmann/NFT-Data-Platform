@@ -120,6 +120,7 @@ const { lookup } = await import("node:dns/promises");
 const { readTokenOnChain } = await import("@nft-platform/chain");
 const db = await import("@nft-platform/db");
 const { processQueueJob } = await import("./jobs/processors");
+const { setRemoteTransportForTests } = await import("./safe-remote-fetch");
 
 const chainId = 1;
 const contractAddress = "0x1111111111111111111111111111111111111111";
@@ -150,6 +151,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
+  // The real transport opens sockets; route the checked, pinned request to the mock
+  // instead so DNS checks, redirects and size caps still run for real.
+  setRemoteTransportForTests((target, init) => fetchMock(target.url.toString(), init));
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });

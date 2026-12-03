@@ -42,6 +42,7 @@ const webRuntimeConfigSchema = z.object({
   CORS_ALLOWED_ORIGINS: z.string().default(""),
   API_MAX_REQUEST_BYTES: optionalPositiveIntWithDefault(1_048_576),
   PUBLIC_READ_RATE_LIMIT_PER_MINUTE: optionalPositiveIntWithDefault(180),
+  MEDIA_PROXY_MAX_BYTES: optionalPositiveIntWithDefault(100_000_000),
   TRUSTED_PROXY_HOPS: z.preprocess(emptyStringToUndefined, z.coerce.number().int().min(0).max(10).default(1)),
   API_CLIENT_SECRET_ENCRYPTION_KEY: z.string().default(""),
   API_BOOTSTRAP_CLIENT_ID: z.string().default(""),
@@ -105,6 +106,7 @@ export type WebRuntimeConfig = {
   corsAllowedOrigins: string[];
   apiMaxRequestBytes: number;
   publicReadRateLimitPerMinute: number;
+  mediaProxyMaxBytes: number;
   trustedProxyHops: number;
   apiClientSecretEncryptionKey: string;
   bootstrapClientId: string;
@@ -141,6 +143,7 @@ export function getWebRuntimeConfig(): WebRuntimeConfig {
     corsAllowedOrigins: parseCsvList(parsed.CORS_ALLOWED_ORIGINS),
     apiMaxRequestBytes: parsed.API_MAX_REQUEST_BYTES,
     publicReadRateLimitPerMinute: parsed.PUBLIC_READ_RATE_LIMIT_PER_MINUTE,
+    mediaProxyMaxBytes: parsed.MEDIA_PROXY_MAX_BYTES,
     trustedProxyHops: parsed.TRUSTED_PROXY_HOPS,
     apiClientSecretEncryptionKey: parsed.API_CLIENT_SECRET_ENCRYPTION_KEY,
     bootstrapClientId: parsed.API_BOOTSTRAP_CLIENT_ID,

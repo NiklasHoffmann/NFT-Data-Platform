@@ -139,6 +139,7 @@ For app-only Coolify deployments with external dependencies, use `.env.coolify.e
 - `CORS_ALLOWED_ORIGINS`
 - `API_MAX_REQUEST_BYTES`
 - `PUBLIC_READ_RATE_LIMIT_PER_MINUTE`
+- `MEDIA_PROXY_MAX_BYTES` (default 100 MB, cap for one `/api/media` response)
 - `S3_ENDPOINT`
 - `S3_REGION`
 - `S3_ACCESS_KEY`
@@ -206,7 +207,7 @@ Legacy `RPC_MAINNET_URL` and `RPC_SEPOLIA_URL` names are still accepted in code 
 - `GET /api/health/redis` — Redis dependency status
 - `GET /api/health/storage` — object storage dependency status, via `HeadBucket`
 - `GET /api/health/worker` — `503` when no worker heartbeat arrived in the last 2 minutes
-- `GET /api/media?url=...` — storage-constrained media proxy for previews
+- `GET /api/media?url=...` — storage-constrained media proxy for previews (public, rate-limited; only URLs under `S3_PUBLIC_BASE_URL`, no redirects, media types only, size-capped)
 
 ## Representative APIs
 
