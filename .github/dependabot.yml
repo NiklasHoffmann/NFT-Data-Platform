@@ -1,0 +1,50 @@
+version: 2
+
+# Weekly update PRs. Minor and patch updates are grouped into one PR per ecosystem so CI runs
+# once for them; major updates come one PR each because they can need code changes.
+# Security updates are separate and arrive as soon as an advisory is published, if
+# "Dependabot security updates" is enabled under Settings > Code security.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /apps/web
+      - /apps/worker
+      - /docker/backup
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    groups:
+      base-images:
+        patterns: ["*"]
+    ignore:
+      # node and mongo majors are deliberate upgrades: Node must match CI, and the mongo
+      # tools in the backup image must match the MongoDB server version.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      - dependency-name: mongo
+        update-types: [version-update:semver-major]

@@ -8,6 +8,6 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@nft-platform/domain": "file:../domain",
-    "viem": "^2.29.2"
+    "viem": "^2.58.8"
   }
 }
