@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { Queue, type Job } from "bullmq";
 import type IORedis from "ioredis";
 import type { Db, ObjectId } from "mongodb";
@@ -65,6 +63,7 @@ import {
   type StorageConfig,
   uploadStorageObject
 } from "@nft-platform/storage";
+import { assertSafeRemoteUrl, safeRemoteFetch } from "../safe-remote-fetch";
 
 type JobProcessingContext = {
   database: Db;
@@ -2183,7 +2182,6 @@ async function loadMetadataPayloadText(
         return { text: inlineMetadata, contentType: null, sourceUrl: metadataUri };
       }
 
-      await assertSafeRemoteUrl(metadataUri);
       const controller = new AbortController();
       const timeout = setTimeout(() => {
         timedOut = true;
@@ -2191,9 +2189,15 @@ async function loadMetadataPayloadText(
       }, metadataFetchTimeoutMs);
 
       try {
-        const response = await fetch(metadataUri, {
-          redirect: "follow",
+        // safeRemoteFetch checks the resolved address of every hop, pins the
+        // connection to it, re-checks each redirect and caps the body while reading.
+        const response = await safeRemoteFetch(metadataUri, {
           signal: controller.signal,
+          // The AbortController above owns the timeout so it can tell a timeout apart
+          // from other failures; this one is only a backstop.
+          timeoutMs: metadataFetchTimeoutMs + 1_000,
+          maxBytes: MAX_METADATA_PAYLOAD_BYTES,
+          tooLargeMessage: "Metadata payload exceeds the 1 MB safety limit.",
           headers: {
             accept: "application/json,text/plain;q=0.9,*/*;q=0.1",
             "user-agent": assetFetchUserAgent
@@ -2204,17 +2208,7 @@ async function loadMetadataPayloadText(
           throw new Error(`Metadata request failed with status ${response.status}.`);
         }
 
-        const contentLengthHeader = response.headers.get("content-length");
-
-        if (contentLengthHeader && Number(contentLengthHeader) > MAX_METADATA_PAYLOAD_BYTES) {
-          throw new Error("Metadata payload exceeds the 1 MB safety limit.");
-        }
-
         const responseText = await response.text();
-
-        if (responseText.length > MAX_METADATA_PAYLOAD_BYTES) {
-          throw new Error("Metadata payload exceeds the 1 MB safety limit.");
-        }
 
         return {
           text: responseText,
@@ -2389,131 +2383,6 @@ function expandMetadataFetchCandidatesFromRawUri(rawUri: string): string[] {
   }
 
   return buildIpfsGatewayUrls(rawUri);
-}
-
-async function assertSafeRemoteUrl(candidate: string): Promise<void> {
-  const url = new URL(candidate);
-
-  if (!["http:", "https:"].includes(url.protocol)) {
-    throw new Error(`Unsupported metadata URI protocol: ${url.protocol}`);
-  }
-
-  const host = normalizeIpLiteral(url.hostname);
-
-  if (host === "localhost" || host.endsWith(".localhost")) {
-    throw new Error("Metadata URI points to a blocked private or loopback host.");
-  }
-
-  const resolvedAddresses = await resolveRemoteHostAddresses(host);
-
-  if (resolvedAddresses.length === 0 || resolvedAddresses.some(isBlockedRemoteAddress)) {
-    throw new Error("Metadata URI points to a blocked private, loopback, or link-local host.");
-  }
-}
-
-async function resolveRemoteHostAddresses(host: string): Promise<string[]> {
-  if (isIP(host)) {
-    return [host];
-  }
-
-  try {
-    const resolvedAddresses = await lookup(host, {
-      all: true,
-      verbatim: true
-    });
-
-    return [...new Set(resolvedAddresses.map((entry) => normalizeIpLiteral(entry.address)))];
-  } catch {
-    throw new Error("Metadata URI host could not be resolved.");
-  }
-}
-
-function isBlockedRemoteAddress(address: string): boolean {
-  const normalizedAddress = normalizeIpLiteral(address);
-
-  if (isIPv4MappedIpv6Address(normalizedAddress)) {
-    return isBlockedRemoteAddress(normalizedAddress.slice("::ffff:".length));
-  }
-
-  const ipFamily = isIP(normalizedAddress);
-
-  if (ipFamily === 4) {
-    return isBlockedIpv4Address(normalizedAddress);
-  }
-
-  if (ipFamily === 6) {
-    return isBlockedIpv6Address(normalizedAddress);
-  }
-
-  return true;
-}
-
-function isBlockedIpv4Address(address: string): boolean {
-  const octets = address.split(".").map((segment) => Number.parseInt(segment, 10));
-
-  if (octets.length !== 4 || octets.some((segment) => !Number.isInteger(segment) || segment < 0 || segment > 255)) {
-    return true;
-  }
-
-  const firstOctet = octets[0] ?? -1;
-  const secondOctet = octets[1] ?? -1;
-
-  if (firstOctet === 0 || firstOctet === 10 || firstOctet === 127) {
-    return true;
-  }
-
-  if (firstOctet === 169 && secondOctet === 254) {
-    return true;
-  }
-
-  if (firstOctet === 172 && secondOctet >= 16 && secondOctet <= 31) {
-    return true;
-  }
-
-  if (firstOctet === 192 && secondOctet === 168) {
-    return true;
-  }
-
-  if (firstOctet === 100 && secondOctet >= 64 && secondOctet <= 127) {
-    return true;
-  }
-
-  if (firstOctet === 198 && (secondOctet === 18 || secondOctet === 19)) {
-    return true;
-  }
-
-  return firstOctet >= 224;
-}
-
-function isBlockedIpv6Address(address: string): boolean {
-  if (address === "::" || address === "::1") {
-    return true;
-  }
-
-  const [leadingHextet = ""] = address.split(":");
-  const leadingValue = Number.parseInt(leadingHextet || "0", 16);
-
-  if (!Number.isFinite(leadingValue)) {
-    return true;
-  }
-
-  if ((leadingValue & 0xfe00) === 0xfc00) {
-    return true;
-  }
-
-  if ((leadingValue & 0xffc0) === 0xfe80) {
-    return true;
-  }
-
-  return (leadingValue & 0xff00) === 0xff00;
-}
-
-function isIPv4MappedIpv6Address(address: string): boolean {
-  return address.startsWith("::ffff:");
-}
-
-function normalizeIpLiteral(value: string): string {
-  return value.trim().replace(/^\[/, "").replace(/\]$/, "").replace(/%.*$/, "").toLowerCase();
 }
 
 function asNullableString(value: unknown): string | null {
@@ -3048,43 +2917,30 @@ async function fetchRemoteMediaCandidate(params: {
   mimeType: string | null;
   sizeBytes: number;
 }> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), params.timeoutMs);
-
-  try {
-    const response = await fetch(params.candidateUrl, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        accept: "image/*,video/*,audio/*,application/octet-stream;q=0.9,*/*;q=0.1",
-        "user-agent": assetFetchUserAgent
-      }
-    });
-
-    if (!response.ok) {
-      throw new Error(`Media request failed with status ${response.status}.`);
+  // Each candidate, including gateway fallbacks and every redirect target, is
+  // resolved, checked and pinned by safeRemoteFetch; the size cap applies while the
+  // body streams in rather than after it has been buffered.
+  const response = await safeRemoteFetch(params.candidateUrl, {
+    timeoutMs: params.timeoutMs,
+    maxBytes: params.byteLimit,
+    tooLargeMessage: `Media payload exceeds the ${formatByteLimit(params.byteLimit)} safety limit.`,
+    headers: {
+      accept: "image/*,video/*,audio/*,application/octet-stream;q=0.9,*/*;q=0.1",
+      "user-agent": assetFetchUserAgent
     }
+  });
 
-    const contentLengthHeader = response.headers.get("content-length");
-
-    if (contentLengthHeader && Number(contentLengthHeader) > params.byteLimit) {
-      throw new Error(`Media payload exceeds the ${formatByteLimit(params.byteLimit)} safety limit.`);
-    }
-
-    const bytes = new Uint8Array(await response.arrayBuffer());
-
-    if (bytes.byteLength > params.byteLimit) {
-      throw new Error(`Media payload exceeds the ${formatByteLimit(params.byteLimit)} safety limit.`);
-    }
-
-    return {
-      bytes,
-      mimeType: asNullableString(response.headers.get("content-type")),
-      sizeBytes: bytes.byteLength
-    };
-  } finally {
-    clearTimeout(timeout);
+  if (!response.ok) {
+    throw new Error(`Media request failed with status ${response.status}.`);
   }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+
+  return {
+    bytes,
+    mimeType: asNullableString(response.headers.get("content-type")),
+    sizeBytes: bytes.byteLength
+  };
 }
 
 function getMediaByteLimit(params: {
