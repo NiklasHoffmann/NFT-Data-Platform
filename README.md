@@ -100,7 +100,7 @@ Indexed data ages: a mutable `tokenURI`, a re-pinned IPFS document, or a delayed
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 22+
 - Docker Desktop or another Docker runtime
 
 ### Setup
