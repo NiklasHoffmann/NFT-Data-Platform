@@ -42,9 +42,9 @@ updates:
       base-images:
         patterns: ["*"]
     ignore:
-      # node and mongo majors are deliberate upgrades: Node must match CI, and the mongo
+      # node majors and mongo majors/minors are deliberate upgrades: Node must match CI, and the mongo
       # tools in the backup image must match the MongoDB server version.
       - dependency-name: node
         update-types: [version-update:semver-major]
       - dependency-name: mongo
-        update-types: [version-update:semver-major]
+        update-types: [version-update:semver-major, version-update:semver-minor]
