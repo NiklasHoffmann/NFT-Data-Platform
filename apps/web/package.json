@@ -21,7 +21,7 @@
     "@nft-platform/security": "file:../../packages/security",
     "@nft-platform/storage": "file:../../packages/storage",
     "bullmq": "^5.46.1",
-    "ioredis": "^5.4.2",
+    "ioredis": "^6.1.0",
     "mongodb": "^7.9.1",
     "next": "^15.5.29",
     "react": "^19.3.1",
