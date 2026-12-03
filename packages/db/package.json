@@ -9,6 +9,6 @@
   "dependencies": {
     "@nft-platform/domain": "file:../domain",
     "@nft-platform/security": "file:../security",
-    "mongodb": "^6.15.0"
+    "mongodb": "^7.9.1"
   }
 }
