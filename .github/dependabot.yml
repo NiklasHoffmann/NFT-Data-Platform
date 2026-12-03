@@ -1,7 +1,8 @@
 version: 2
 
 # Weekly update PRs. Minor and patch updates are grouped into one PR per ecosystem so CI runs
-# once for them; major updates come one PR each because they can need code changes.
+# once for them. Major updates are grouped into a second PR: they often need code changes, so
+# that PR is a weekly to-do list, merged as a whole when green or closed and done by hand.
 # Security updates are separate and arrive as soon as an advisory is published, if
 # "Dependabot security updates" is enabled under Settings > Code security.
 updates:
@@ -16,6 +17,12 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+      npm-major:
+        update-types: [major]
+    ignore:
+      # The Node types follow the runtime in the Dockerfiles (Node 22), not the newest Node.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
