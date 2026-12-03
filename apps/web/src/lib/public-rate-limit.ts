@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { resolveRequestIp } from "@nft-platform/security";
 import { logger } from "./logger";
+import { getWebRuntimeConfig } from "./env";
 import { getRedisClient } from "./redis";
 
 const rateLimitWindowSeconds = 60;
@@ -28,7 +29,10 @@ export async function consumePublicRateLimit(params: {
     };
   }
 
-  const clientIp = resolveRequestIp(params.request.headers) ?? "unknown";
+  const clientIp =
+    resolveRequestIp(params.request.headers, {
+      trustedProxyHops: getWebRuntimeConfig().trustedProxyHops
+    }) ?? "unknown";
   const windowBucket = Math.floor(Date.now() / 1000 / rateLimitWindowSeconds);
   const redisKey = `public-rate-limit:${params.namespace}:${clientIp}:${windowBucket}`;
 

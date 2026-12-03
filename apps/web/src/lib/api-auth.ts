@@ -240,7 +240,7 @@ export async function authenticateApiRequest(
   requiredScopes: Scope[]
 ): Promise<AuthenticationResult> {
   const config = getWebRuntimeConfig();
-  const ip = resolveRequestIp(request.headers);
+  const ip = resolveRequestIp(request.headers, { trustedProxyHops: config.trustedProxyHops });
   const bodyText = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
   const headerValues = extractAuthHeaders(request.headers);
   const database = getWebMongoDatabase();
