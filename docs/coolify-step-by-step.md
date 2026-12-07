@@ -168,7 +168,7 @@ Auth/bootstrap variables:
 
 1. `API_CLIENT_SECRET_ENCRYPTION_KEY=<64-hex-or-base64-32-byte-key>`
 2. `API_BOOTSTRAP_CLIENT_ID=<id>`
-3. `API_BOOTSTRAP_KEY=<key>`
+3. `API_BOOTSTRAP_KEY=<key>` (at least 32 characters, e.g. `openssl rand -base64 32`)
 4. `API_BOOTSTRAP_SECRET=<secret>`
 5. `API_BOOTSTRAP_SCOPES=<comma-separated-scopes>`
 6. `API_BOOTSTRAP_RATE_LIMIT_PER_MINUTE=300`
