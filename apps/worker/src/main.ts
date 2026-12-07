@@ -68,6 +68,20 @@ async function bootstrap(): Promise<void> {
   const connection = new IORedis(config.redisUrl, {
     maxRetriesPerRequest: null
   });
+  // A separate read cache Redis must never hold up a job: invalidation fails fast and is logged,
+  // and the cache TTL bounds how long the old entries survive.
+  const readCacheConnection =
+    config.readCacheRedisUrl === config.redisUrl
+      ? connection
+      : new IORedis(config.readCacheRedisUrl, {
+          maxRetriesPerRequest: 1,
+          connectTimeout: 2_000,
+          commandTimeout: 1_000
+        });
+
+  if (readCacheConnection !== connection) {
+    readCacheConnection.on("error", () => undefined);
+  }
 
   const workers = Object.values(queueNames).map(
     (queueName) =>
@@ -80,6 +94,7 @@ async function bootstrap(): Promise<void> {
             context: {
               database,
               redisConnection: connection,
+              readCacheConnection,
               rpcUrls: config.rpcUrls,
               storage: config.storage,
               mediaMaxVideoBytes: config.mediaMaxVideoBytes,
@@ -171,6 +186,9 @@ async function bootstrap(): Promise<void> {
     await stopMetadataSweepLoop();
     await Promise.all(workers.map((worker) => worker.close()));
     await connection.quit();
+    if (readCacheConnection !== connection) {
+      await readCacheConnection.quit().catch(() => undefined);
+    }
     await closeMongoClientSingleton({
       uri: config.mongodbUri,
       appName: "nft-platform-worker"

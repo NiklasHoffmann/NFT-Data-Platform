@@ -11,6 +11,7 @@ const minimumApiKeyLength = 32;
 const workerRuntimeConfigSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+  READ_CACHE_REDIS_URL: z.string().default(""),
   MONGODB_URI: z.string().min(1).default("mongodb://localhost:27017"),
   MONGODB_DATABASE: z.string().min(1).default("nft_data_platform"),
   S3_ENDPOINT: z.string().url(),
@@ -89,6 +90,8 @@ const workerRuntimeConfigSchema = z.object({
 export type WorkerRuntimeConfig = {
   nodeEnv: "development" | "test" | "production";
   redisUrl: string;
+  /** Separate Redis for the read cache generations; falls back to REDIS_URL when empty. */
+  readCacheRedisUrl: string;
   mongodbUri: string;
   mongodbDatabase: string;
   rpcUrls: Record<number, string>;
@@ -131,6 +134,7 @@ export function getWorkerRuntimeConfig(): WorkerRuntimeConfig {
   return {
     nodeEnv: parsed.NODE_ENV,
     redisUrl: parsed.REDIS_URL,
+    readCacheRedisUrl: parsed.READ_CACHE_REDIS_URL.trim() || parsed.REDIS_URL,
     mongodbUri: parsed.MONGODB_URI,
     mongodbDatabase: parsed.MONGODB_DATABASE,
     rpcUrls: buildRpcUrlsFromEnv(),

@@ -42,6 +42,7 @@ const webRuntimeConfigSchema = z.object({
   MONGODB_URI: optionalNonEmptyStringWithDefault("mongodb://localhost:27017"),
   MONGODB_DATABASE: optionalNonEmptyStringWithDefault("nft_data_platform"),
   REDIS_URL: optionalNonEmptyStringWithDefault("redis://localhost:6379"),
+  READ_CACHE_REDIS_URL: z.string().default(""),
   CORS_ALLOWED_ORIGINS: z.string().default(""),
   API_MAX_REQUEST_BYTES: optionalPositiveIntWithDefault(1_048_576),
   PUBLIC_READ_RATE_LIMIT_PER_MINUTE: optionalPositiveIntWithDefault(180),
@@ -114,6 +115,8 @@ export type WebRuntimeConfig = {
   mongodbUri: string;
   mongodbDatabase: string;
   redisUrl: string;
+  /** Separate Redis for the read cache; falls back to REDIS_URL when empty. */
+  readCacheRedisUrl: string;
   corsAllowedOrigins: string[];
   apiMaxRequestBytes: number;
   publicReadRateLimitPerMinute: number;
@@ -151,6 +154,7 @@ export function getWebRuntimeConfig(): WebRuntimeConfig {
     mongodbUri: parsed.MONGODB_URI,
     mongodbDatabase: parsed.MONGODB_DATABASE,
     redisUrl: parsed.REDIS_URL,
+    readCacheRedisUrl: parsed.READ_CACHE_REDIS_URL.trim() || parsed.REDIS_URL,
     corsAllowedOrigins: parseCsvList(parsed.CORS_ALLOWED_ORIGINS),
     apiMaxRequestBytes: parsed.API_MAX_REQUEST_BYTES,
     publicReadRateLimitPerMinute: parsed.PUBLIC_READ_RATE_LIMIT_PER_MINUTE,
