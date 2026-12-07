@@ -140,8 +140,19 @@ export function parseIpfsGatewayHosts(rawValue: string | undefined): string[] {
   return configuredHosts.length > 0 ? [...new Set(configuredHosts)] : [...defaultIpfsGatewayHosts];
 }
 
+// A loop instead of /\/+$/: that regex backtracks quadratically on long runs of slashes.
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+
+  return value.slice(0, end);
+}
+
 function normalizeGatewayHost(value: string): string | null {
-  const trimmed = value.trim().replace(/\/+$/u, "");
+  const trimmed = stripTrailingSlashes(value.trim());
 
   if (!trimmed) {
     return null;
