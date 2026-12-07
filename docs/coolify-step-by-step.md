@@ -45,7 +45,7 @@ Use a dedicated Docker image app.
 1. General
 2. Name: `nft-data-redis`
 3. Docker Image: `redis:7.4-alpine`
-4. Command: `redis-server --appendonly yes --requirepass <strong-password>`
+4. Command: `redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction --requirepass <strong-password>`
 5. Domains: none
 6. Ports Exposes: `6379`
 7. Port Mappings: none
@@ -54,6 +54,43 @@ Use a dedicated Docker image app.
 10. Storage
 11. Add persistent volume mounted to `/data`
 12. Deploy and wait for healthy status.
+
+If Redis runs as a Coolify database resource instead of a Docker image app, the limits go into
+"Custom Redis / Valkey configuration" as redis.conf lines, one per line and without dashes:
+`maxmemory 512mb` and `maxmemory-policy noeviction`. Coolify keeps setting the password and
+persistence itself. Check with `redis-cli -a "$REDIS_PASSWORD" config get maxmemory-policy`.
+
+This instance holds the job queues, locks, rate-limit counters and the replay guard of the
+signed API. None of that may be dropped silently, so it never evicts (`noeviction`): when it is
+full, writes fail loudly and Sentry reports them, instead of Redis quietly deleting a job or a
+lock. `maxmemory` keeps it from growing into the memory of MongoDB on the same server; raise it if
+`INFO memory` shows `used_memory` getting close.
+
+### Separate Redis for the read cache (recommended)
+
+The read cache can fill any amount of memory by design. On the instance above it would hit
+`maxmemory` and then break the queues, so it gets a second, small instance that may evict:
+
+1. New Docker image app `nft-data-redis-cache`, image `redis:7.4-alpine`
+2. Command: `redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --save "" --appendonly no --requirepass <other-password>`
+3. Ports Exposes `6379`, no domain, no port mapping, no volume (a cache is rebuilt on its own)
+   (As a Coolify database resource: `maxmemory 256mb`, `maxmemory-policy volatile-lru`,
+   `save ""` and `appendonly no` in its configuration field, and no persistent storage needed.)
+4. On the app set `READ_CACHE_REDIS_URL=redis://:<url-encoded-password>@nft-data-redis-cache:6379`
+   and redeploy.
+
+`volatile-lru` only evicts keys that carry a TTL. Cache entries always have one, the generation
+counters the worker bumps on writes do not, so a full cache drops old entries but never forgets
+that a collection changed. Without `READ_CACHE_REDIS_URL` the cache uses `REDIS_URL` as before.
+If the cache instance is down, reads go straight to MongoDB within half a second, nothing fails.
+
+### When Redis is down
+
+- Public reads stay available and the public rate limit is skipped (`public_rate_limiter_backend_unavailable`
+  in the log). Blocking every reader because the limiter is down would turn a Redis outage into a
+  full outage, and MongoDB still bounds the load.
+- Signed API requests fail, because their rate limit and replay guard cannot be checked.
+- No jobs run; `/api/health` reports Redis as `down` and Better Stack alerts.
 
 ## 4. RustFS Service
 

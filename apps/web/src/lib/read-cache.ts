@@ -7,7 +7,7 @@ import {
 } from "@nft-platform/queue";
 import { getWebRuntimeConfig } from "./env";
 import { logger } from "./logger";
-import { getRedisClient } from "./redis";
+import { getReadCacheRedisClient } from "./redis";
 
 /**
  * Server-side read cache for the public read API.
@@ -217,7 +217,7 @@ export async function withCachedJsonResponse(
  */
 export async function invalidateCollectionReadCache(chainId: number, contractAddress: string): Promise<void> {
   try {
-    const redis = getRedisClient();
+    const redis = getReadCacheRedisClient();
 
     await redis.connect().catch(() => undefined);
     await bumpReadCacheGenerations(redis, [{ chainId, contractAddress }]);
@@ -237,7 +237,7 @@ export function resolveReadCacheSettings(): ReadCacheSettings {
 }
 
 function getRedisReadCacheStore(): ReadCacheStore {
-  const redis = getRedisClient();
+  const redis = getReadCacheRedisClient();
   const ready = redis.connect().catch(() => undefined);
 
   return {

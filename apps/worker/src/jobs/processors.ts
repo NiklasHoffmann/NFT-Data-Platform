@@ -68,6 +68,8 @@ import { assertSafeRemoteUrl, safeRemoteFetch } from "../safe-remote-fetch";
 type JobProcessingContext = {
   database: Db;
   redisConnection: IORedis;
+  /** Where the read cache generations live; the queue connection when no separate cache is set. */
+  readCacheConnection?: IORedis;
   rpcUrls: Record<number, string>;
   storage: StorageConfig;
   mediaMaxVideoBytes: number;
@@ -161,7 +163,7 @@ async function invalidateReadCacheForJob(job: Job, context: JobProcessingContext
   }
 
   try {
-    await bumpReadCacheGenerations(context.redisConnection, [
+    await bumpReadCacheGenerations(context.readCacheConnection ?? context.redisConnection, [
       { chainId: data.chainId, contractAddress: data.contractAddress }
     ]);
   } catch (error) {
