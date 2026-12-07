@@ -55,6 +55,11 @@ Use a dedicated Docker image app.
 11. Add persistent volume mounted to `/data`
 12. Deploy and wait for healthy status.
 
+If Redis runs as a Coolify database resource instead of a Docker image app, the limits go into
+"Custom Redis / Valkey configuration" as redis.conf lines, one per line and without dashes:
+`maxmemory 512mb` and `maxmemory-policy noeviction`. Coolify keeps setting the password and
+persistence itself. Check with `redis-cli -a "$REDIS_PASSWORD" config get maxmemory-policy`.
+
 This instance holds the job queues, locks, rate-limit counters and the replay guard of the
 signed API. None of that may be dropped silently, so it never evicts (`noeviction`): when it is
 full, writes fail loudly and Sentry reports them, instead of Redis quietly deleting a job or a
@@ -69,6 +74,8 @@ The read cache can fill any amount of memory by design. On the instance above it
 1. New Docker image app `nft-data-redis-cache`, image `redis:7.4-alpine`
 2. Command: `redis-server --maxmemory 256mb --maxmemory-policy volatile-lru --save "" --appendonly no --requirepass <other-password>`
 3. Ports Exposes `6379`, no domain, no port mapping, no volume (a cache is rebuilt on its own)
+   (As a Coolify database resource: `maxmemory 256mb`, `maxmemory-policy volatile-lru`,
+   `save ""` and `appendonly no` in its configuration field, and no persistent storage needed.)
 4. On the app set `READ_CACHE_REDIS_URL=redis://:<url-encoded-password>@nft-data-redis-cache:6379`
    and redeploy.
 
