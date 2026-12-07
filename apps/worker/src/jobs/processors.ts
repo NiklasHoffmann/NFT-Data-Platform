@@ -2783,6 +2783,11 @@ function createInlineSvgDataUrl(svgMarkup: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
 }
 
+/** True for the domain itself and its subdomains, never for look-alikes such as evilyoutube.com. */
+function isHostOrSubdomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
 function inferInteractiveMediaType(value: string): InteractiveMediaType | null {
   if (/^data:text\/html/i.test(value) || /\.(html?|xhtml)(?:[?#].*)?$/i.test(value)) {
     return "html";
@@ -2792,11 +2797,15 @@ function inferInteractiveMediaType(value: string): InteractiveMediaType | null {
     const url = new URL(value);
     const hostname = url.hostname.toLowerCase();
 
-    if (hostname === "youtu.be" || hostname.endsWith("youtube.com") || hostname.endsWith("youtube-nocookie.com")) {
+    if (
+      hostname === "youtu.be" ||
+      isHostOrSubdomain(hostname, "youtube.com") ||
+      isHostOrSubdomain(hostname, "youtube-nocookie.com")
+    ) {
       return "youtube";
     }
 
-    if (hostname.endsWith("vimeo.com")) {
+    if (isHostOrSubdomain(hostname, "vimeo.com")) {
       return "interactive";
     }
   } catch {

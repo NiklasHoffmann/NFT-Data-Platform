@@ -61,9 +61,10 @@ export async function GET(request: NextRequest): Promise<Response> {
     );
   }
 
-  const targetUrl = safeParseUrl(target);
+  const parsedTargetUrl = safeParseUrl(target);
+  const targetUrl = parsedTargetUrl ? buildAllowedMediaProxyTarget(parsedTargetUrl) : null;
 
-  if (!targetUrl || !isAllowedMediaProxyTarget(targetUrl)) {
+  if (!targetUrl) {
     return finalizeResponse(
       buildApiErrorResponse({
         error: "unsupported_media_url",
@@ -96,7 +97,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     }
   }
 
-  // Only our own media base is ever fetched here (see isAllowedMediaProxyTarget), and
+  // Only our own media base is ever fetched here (see buildAllowedMediaProxyTarget), and
   // a redirect must not be able to move the request anywhere else.
   const upstream = await fetch(targetUrl, {
     method: "GET",
@@ -248,7 +249,12 @@ function safeParseUrl(value: string): string | null {
   }
 }
 
-function isAllowedMediaProxyTarget(target: string): boolean {
+/**
+ * Returns the URL to fetch when `target` lies under our own media base, otherwise null. The
+ * result is rebuilt from the configured origin plus the target's path and query, so the host
+ * that is fetched never comes from the request.
+ */
+function buildAllowedMediaProxyTarget(target: string): string | null {
   const config = getWebRuntimeConfig();
   const targetUrl = new URL(target);
   const configuredMediaBase = new URL(config.mediaPublicBaseUrl);
@@ -260,10 +266,10 @@ function isAllowedMediaProxyTarget(target: string): boolean {
     targetUrl.origin === configuredMediaBase.origin &&
     (targetUrl.pathname === configuredMediaBase.pathname || targetUrl.pathname.startsWith(normalizedMediaBasePath))
   ) {
-    return true;
+    return `${configuredMediaBase.origin}${targetUrl.pathname}${targetUrl.search}`;
   }
 
-  return false;
+  return null;
 }
 
 async function fetchStorageObject(params: {

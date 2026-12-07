@@ -14,7 +14,7 @@ export type SentryBaseOptions = {
 };
 
 const sensitiveKeyPattern = /(secret|password|token|authorization|api[-_]?key|signature|cookie|credential)/i;
-const credentialsInUrlPattern = /(\/\/)[^/@\s]+:[^/@\s]+@/g;
+const credentialsInUrlPattern = /(\/\/)[^/@\s:]+:[^/@\s]+@/g;
 
 export function readSentryBaseOptions(
   env: NodeJS.ProcessEnv = process.env

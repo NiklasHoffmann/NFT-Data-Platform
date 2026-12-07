@@ -256,6 +256,11 @@ function getNestedObjectPropertyCaseInsensitive(payload: Record<string, unknown>
   return value as Record<string, unknown>;
 }
 
+/** True for the domain itself and its subdomains, never for look-alikes such as evilyoutube.com. */
+function isHostOrSubdomain(hostname: string, domain: string): boolean {
+  return hostname === domain || hostname.endsWith(`.${domain}`);
+}
+
 function isInteractiveCollectionMediaUrl(value: string): boolean {
   if (/^data:text\/html/i.test(value) || /\.(html?|xhtml)(?:[?#].*)?$/i.test(value)) {
     return true;
@@ -264,7 +269,11 @@ function isInteractiveCollectionMediaUrl(value: string): boolean {
   try {
     const url = new URL(value);
     const hostname = url.hostname.toLowerCase();
-    return hostname === "youtu.be" || hostname.endsWith("youtube.com") || hostname.endsWith("youtube-nocookie.com");
+    return (
+      hostname === "youtu.be" ||
+      isHostOrSubdomain(hostname, "youtube.com") ||
+      isHostOrSubdomain(hostname, "youtube-nocookie.com")
+    );
   } catch {
     return false;
   }
