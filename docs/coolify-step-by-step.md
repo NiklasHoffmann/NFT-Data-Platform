@@ -38,6 +38,52 @@ Notes:
 1. If Coolify cannot change the initial database field later, that is fine.
 2. The application uses `MONGODB_DATABASE=nft_data_platform` and creates collections on first bootstrap.
 
+### App user (do not run the app as root)
+
+`root` stays for admin work only: `npm run db:init` (step 6) and restores (step 7). Web, worker
+and backup connect with their own user that has `readWrite` on `nft_data_platform` and nothing
+else, so a leaked app URI cannot drop other databases, create users or read the admin database.
+
+1. Generate a password without special characters, so it needs no URL encoding, e.g.
+   `openssl rand -hex 24`.
+2. Open the Coolify terminal of the MongoDB container and log in as root (it asks for the root
+   password):
+
+   ```sh
+   mongosh -u root -p --authenticationDatabase admin
+   ```
+
+3. Create the user in the `admin` database (it asks for the new password, so it never ends up in
+   the shell history):
+
+   ```js
+   use admin
+   db.createUser({
+     user: "nft_app",
+     pwd: passwordPrompt(),
+     roles: [{ role: "readWrite", db: "nft_data_platform" }]
+   })
+   db.getUser("nft_app").roles
+   ```
+
+   The last line must show only `readWrite` on `nft_data_platform`. To change the password later:
+   `db.changeUserPassword("nft_app", passwordPrompt())`.
+
+4. Check the login before switching the app (mongosh asks for the app password):
+
+   ```sh
+   mongosh "mongodb://nft_app@localhost:27017/nft_data_platform?authSource=admin" \
+     --eval 'db.tokens.estimatedDocumentCount()'
+   ```
+
+5. Set `MONGODB_URI` of the app to the new user (step 5) and redeploy.
+
+On a fresh volume, `docker/mongo-init/01-app-user.sh` does steps 2 and 3 on first start when it is
+mounted into `/docker-entrypoint-initdb.d` with `MONGODB_APP_USERNAME` and `MONGODB_APP_PASSWORD`
+set.
+
+To roll back, set `MONGODB_URI` to the root URI again and redeploy; nothing else depends on it.
+
 ## 3. Redis Service
 
 Use a dedicated Docker image app.
@@ -170,7 +216,8 @@ Required core variables:
 
 1. `NODE_ENV=production`
 2. `APP_BASE_URL=https://<your-app-domain>`
-3. `MONGODB_URI=mongodb://root:<url-encoded-password>@nft-data-mongo:27017/?authSource=admin`
+3. `MONGODB_URI=mongodb://nft_app:<app-password>@nft-data-mongo:27017/?authSource=admin`
+   (the app user from step 2, never `root`)
 4. `MONGODB_DATABASE=nft_data_platform`
 5. `REDIS_URL=redis://:<url-encoded-password>@nft-data-redis:6379`
 6. `S3_ENDPOINT=https://<your-rustfs-s3-domain>`
@@ -288,8 +335,9 @@ In production mode, the worker does not auto-bootstrap validators and indexes. R
 after the first deploy, and again after any deploy that adds fields or indexes — it is idempotent.
 
 `db:init` uses the `collMod` command for schema validators and index retention, which requires
-`dbAdmin` on the database. The `root` user from step 2 has it; a user created with `readWrite` only
-does not, and the run will fail with an explicit message saying so.
+`dbAdmin` on the database. The `root` user from step 2 has it; the `nft_app` user does not, on
+purpose, and the run fails with an explicit message saying so. So run `db:init` with the root URI
+set only for that command, never with the `MONGODB_URI` of the deployed app.
 
 Run it once now, and re-run it after deploying a version that introduces new fields: it backfills
 defaults for collection documents written before those fields existed. Without that backfill the
@@ -355,17 +403,22 @@ than 26 hours. The next attempt is at the next daily slot, or immediately after 
 
 Run these in the Coolify terminal of the `backup` container. The restore target is never taken
 from `MONGODB_URI`; it must be named in `RESTORE_MONGODB_URI`, so a test cannot overwrite
-production by accident.
+production by accident. Restores use the root user: the app user only has rights on
+`nft_data_platform` and cannot create the test database.
 
 ```sh
 restore.sh list
 
+ROOT_URI='mongodb://root:<url-encoded-root-password>@nft-data-mongo:27017/?authSource=admin'
+
 # Restore test next to production: the latest dump into a separate database
-RESTORE_MONGODB_URI="$MONGODB_URI" RESTORE_DATABASE=nft_restore_test restore.sh latest
+RESTORE_MONGODB_URI="$ROOT_URI" RESTORE_DATABASE=nft_restore_test restore.sh latest
 
 # Real restore over production, dropping each collection first
-RESTORE_MONGODB_URI="$MONGODB_URI" RESTORE_DROP=true restore.sh nft_data_platform-<timestamp>.archive.gz
+RESTORE_MONGODB_URI="$ROOT_URI" RESTORE_DROP=true restore.sh nft_data_platform-<timestamp>.archive.gz
 ```
+
+Daily dumps keep working with the app user: dumping one database only needs read access to it.
 
 Indexes come back with the dump. After a real restore, run `npm run db:init` once (step 6) to
 reapply validators and retention, then check `GET /api/health`. Drop the test database again
@@ -459,6 +512,9 @@ and the alarm arrives. Start the worker again and the monitor recovers on its ow
 9. `GET /api/health/worker` returns `200`, and the external monitors and the backup heartbeat
    are green (step 8). With `SENTRY_DSN` set, the Sentry project shows no
    unexpected issues.
+10. The worker log shows `[worker] MongoDB user` with `nft_app@admin` and only
+    `readWrite@nft_data_platform`. A warning that the user has more rights than the app needs
+    means `MONGODB_URI` still points at `root` (step 2).
 
 ## 10. Common Misconfigurations
 
@@ -474,3 +530,6 @@ and the alarm arrives. Start the worker again and the monitor recovers on its ow
 8. `CHAIN_INDEXING_COLLECTION_ALLOWLIST` read as "nothing is indexed until listed". Empty means no
    filter. To stop a single collection, use
    `POST /api/v1/collections/:chainId/:contractAddress/status` instead of this variable.
+9. App user URI without `?authSource=admin`: the user lives in `admin`, so authentication fails
+   with `Authentication failed`.
+

@@ -20,6 +20,7 @@ import {
 } from "./error-tracking";
 import { startWorkerHeartbeat } from "./heartbeat";
 import { startMetadataSweepLoop } from "./metadata-sweep";
+import { logMongoAuth } from "./mongo-auth";
 import { configureMetadataFetchTimeout, processQueueJob } from "./jobs/processors";
 
 loadLocalEnvFiles({
@@ -62,6 +63,8 @@ async function bootstrap(): Promise<void> {
   } else {
     console.log("[worker] skipping database bootstrap in production; run npm run db:init separately for validators, indexes, and bootstrap API client sync.");
   }
+
+  await logMongoAuth(database, config.nodeEnv);
 
   configureMetadataFetchTimeout(config.metadataFetchTimeoutMs);
 

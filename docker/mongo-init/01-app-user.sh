@@ -1,4 +1,10 @@
 #!/bin/sh
+# Creates the readWrite-only user the app connects with. Runs once from
+# /docker-entrypoint-initdb.d on a fresh MongoDB volume; for an existing database, run the same
+# mongosh commands by hand (docs/coolify-step-by-step.md, step 2).
+#
+# The user lives in the admin database, so app URIs keep `?authSource=admin` like the root URI.
+# Re-running it resets the user's roles to readWrite on the app database and nothing else.
 set -eu
 
 export MONGODB_DATABASE="${MONGODB_DATABASE:-nft_data_platform}"
@@ -14,19 +20,17 @@ mongosh \
   --quiet \
   --username "$MONGO_INITDB_ROOT_USERNAME" \
   --password "$MONGO_INITDB_ROOT_PASSWORD" \
-  --authenticationDatabase admin <<'EOF'
+  --authenticationDatabase admin <<'MONGOSH'
 const databaseName = process.env.MONGODB_DATABASE;
 const appUsername = process.env.MONGODB_APP_USERNAME;
 const appPassword = process.env.MONGODB_APP_PASSWORD;
+const roles = [{ role: "readWrite", db: databaseName }];
 
-const applicationDatabase = db.getSiblingDB(databaseName);
-const existingUser = applicationDatabase.getUser(appUsername);
+const adminDatabase = db.getSiblingDB("admin");
 
-if (!existingUser) {
-  applicationDatabase.createUser({
-    user: appUsername,
-    pwd: appPassword,
-    roles: [{ role: "readWrite", db: databaseName }]
-  });
+if (adminDatabase.getUser(appUsername)) {
+  adminDatabase.updateUser(appUsername, { pwd: appPassword, roles });
+} else {
+  adminDatabase.createUser({ user: appUsername, pwd: appPassword, roles });
 }
-EOF
+MONGOSH
