@@ -26,7 +26,7 @@ const optionsSchema = z
     scopes: z.string().min(1).optional(),
     "rate-limit": z.coerce.number().int().positive().optional(),
     "allowed-ips": z.string().optional(),
-    "api-key": z.string().min(16).optional(),
+    "api-key": z.string().min(32).optional(),
     "api-secret": z.string().min(16).optional(),
     status: apiClientStatusSchema.optional(),
     rotate: z.boolean().default(false)
@@ -48,7 +48,7 @@ Optional
   --name <name>           Human readable name. Defaults to the client id.
   --rate-limit <n>        Requests per minute for this client. Default 300.
   --allowed-ips <csv>     Restrict the client to these source IPs. Default: no restriction.
-  --api-key <key>         Supply a key instead of generating one.
+  --api-key <key>         Supply a key (at least 32 characters) instead of generating one.
   --api-secret <secret>   Supply a secret instead of generating one.
   --status <status>       ${apiClientStatusSchema.options.join(" | ")}. Default active.
   --rotate                Replace key and secret of an existing client. Without it an

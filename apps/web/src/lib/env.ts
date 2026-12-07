@@ -27,6 +27,9 @@ const optionalNonEmptyStringWithDefault = (defaultValue: string) =>
 const optionalPositiveIntWithDefault = (defaultValue: number) =>
   z.preprocess(emptyStringToUndefined, z.coerce.number().int().positive().default(defaultValue));
 
+// API keys are stored as a fast SHA-256 hash, so a manually chosen one must be long enough not to be guessed.
+const minimumApiKeyLength = 32;
+
 const webRuntimeConfigSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_BASE_URL: optionalUrlWithDefault("http://localhost:3000"),
@@ -78,6 +81,14 @@ const webRuntimeConfigSchema = z.object({
         code: z.ZodIssueCode.custom,
         path: ["API_BOOTSTRAP_CLIENT_ID"],
         message: "Bootstrap auth in production requires API_BOOTSTRAP_CLIENT_ID, API_BOOTSTRAP_KEY, and API_BOOTSTRAP_SECRET together."
+      });
+    }
+
+    if (value.API_BOOTSTRAP_KEY.trim() && value.API_BOOTSTRAP_KEY.trim().length < minimumApiKeyLength) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["API_BOOTSTRAP_KEY"],
+        message: `API_BOOTSTRAP_KEY must be at least ${minimumApiKeyLength} characters in production (generate one with \`openssl rand -base64 32\`).`
       });
     }
 
