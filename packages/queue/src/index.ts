@@ -16,7 +16,10 @@ export const refreshTokenJobSchema = z.object({
   contractAddress: normalizedEvmAddressSchema,
   tokenId: evmTokenIdSchema,
   forceMetadata: z.boolean().default(false),
-  forceOwnership: z.boolean().default(false)
+  forceOwnership: z.boolean().default(false),
+  // Set by wallet discover: for ERC-1155 the worker then reads only this wallet's balance instead
+  // of rebuilding every holder from the full Transfer history (needs an archive RPC).
+  ownerAddress: normalizedEvmAddressSchema.optional()
 });
 
 export type RefreshTokenJob = z.infer<typeof refreshTokenJobSchema>;

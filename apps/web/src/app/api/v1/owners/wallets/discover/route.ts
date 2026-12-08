@@ -154,20 +154,17 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
       };
     }
 
-    const queuedJob = await enqueueRefreshTokenJob({
-      chainId: item.chainId,
-      contractAddress: item.contractAddress,
-      tokenId: item.tokenId,
-      forceMetadata: true,
-      forceOwnership: true
-    });
     const queuedPayload = {
       chainId: item.chainId,
       contractAddress: item.contractAddress,
       tokenId: item.tokenId,
       forceMetadata: true,
-      forceOwnership: true
+      forceOwnership: true,
+      // Lets the worker read this wallet's ERC-1155 balance directly instead of replaying the
+      // token's whole Transfer history.
+      ownerAddress: validatedPayload.ownerAddress.toLowerCase()
     } satisfies Record<string, unknown>;
+    const queuedJob = await enqueueRefreshTokenJob(queuedPayload);
     const persistedJob = await persistQueueBackedJobRecord({
       database,
       queuedJob,

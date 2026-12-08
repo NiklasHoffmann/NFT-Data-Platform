@@ -17,6 +17,7 @@ import {
   parseIpfsGatewayUrl,
   readCollectionSignalsOnChain,
   readErc721TransfersInRange,
+  readErc1155BalanceOf,
   readErc1155TokenExists,
   readErc1155TransfersForTokenInRange,
   readErc1155TransfersInRange,
@@ -37,6 +38,7 @@ import {
   listErc1155Balances,
   findTokenByIdentity,
   replaceErc1155BalancesForToken,
+  setErc1155BalanceForOwner,
   upsertErc721Ownership,
   upsertCollection,
   upsertMediaAsset,
@@ -580,20 +582,49 @@ async function handleRefreshToken(
     collection.standard === "erc1155" &&
     Boolean(onChainToken.metadataUriRaw || onChainToken.metadataUriResolved);
 
-  const erc1155TokenExists =
-    collection.standard === "erc1155"
-      ? await detectErc1155TokenExistence({
-          payload,
-          collection,
-          context,
-          publicClient,
-          onChainToken
+  // Wallet discover names the wallet it asks for. For ERC-1155 its current balance is one eth_call,
+  // while rebuilding every holder replays the Transfer logs from the deploy block, which public
+  // RPCs refuse for old blocks.
+  const requestedOwnerErc1155Balance =
+    collection.standard === "erc1155" && payload.ownerAddress
+      ? await readErc1155BalanceOf({
+          client: publicClient,
+          contractAddress: payload.contractAddress,
+          tokenId: payload.tokenId,
+          ownerAddress: payload.ownerAddress
         })
       : null;
+  const usesRequestedOwnerBalance = requestedOwnerErc1155Balance !== null;
+
+  const erc1155TokenExists =
+    collection.standard === "erc1155"
+      ? requestedOwnerErc1155Balance !== null && requestedOwnerErc1155Balance > 0n
+        ? true
+        : await detectErc1155TokenExistence({
+            // The owner's balance already answered the ownership question, so skip the log scan.
+            payload: usesRequestedOwnerBalance ? { ...payload, forceOwnership: false } : payload,
+            collection,
+            context,
+            publicClient,
+            onChainToken
+          })
+      : null;
+
+  if (requestedOwnerErc1155Balance !== null && payload.ownerAddress) {
+    await setErc1155BalanceForOwner(context.database, {
+      chainId: payload.chainId,
+      contractAddress: payload.contractAddress,
+      tokenId: payload.tokenId,
+      ownerAddress: payload.ownerAddress,
+      balance: requestedOwnerErc1155Balance.toString(),
+      updatedAt: now
+    });
+  }
 
   const shouldMaterializeErc1155Balances =
     collection.standard === "erc1155" &&
     payload.forceOwnership &&
+    !usesRequestedOwnerBalance &&
     (onChainToken.supplyQuantity === null || hasOnChainErc1155Uri || erc1155TokenExists === true);
 
   const erc1155BalanceSnapshot = shouldMaterializeErc1155Balances

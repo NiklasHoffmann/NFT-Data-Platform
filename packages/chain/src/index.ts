@@ -653,12 +653,11 @@ export async function readTokenHeldByOwner(params: {
     return normalizeWalletAddress(erc721Owner) === owner;
   }
 
-  const erc1155Balance = await safeReadContract<bigint>({
+  const erc1155Balance = await readErc1155BalanceOf({
     client: params.client,
-    address,
-    abi: erc1155BalanceAbi,
-    functionName: "balanceOf",
-    args: [getAddress(owner), tokenIdBigInt]
+    contractAddress: params.contractAddress,
+    tokenId: params.tokenId,
+    ownerAddress: owner
   });
 
   if (erc1155Balance !== null) {
@@ -666,6 +665,25 @@ export async function readTokenHeldByOwner(params: {
   }
 
   return null;
+}
+
+/**
+ * ERC-1155 `balanceOf(owner, id)` at the latest block. One plain eth_call, so it works on RPCs that
+ * refuse historical log queries. Returns null when the contract does not answer.
+ */
+export async function readErc1155BalanceOf(params: {
+  client: PublicClient;
+  contractAddress: string;
+  tokenId: string;
+  ownerAddress: string;
+}): Promise<bigint | null> {
+  return safeReadContract<bigint>({
+    client: params.client,
+    address: getAddress(params.contractAddress),
+    abi: erc1155BalanceAbi,
+    functionName: "balanceOf",
+    args: [getAddress(normalizeWalletAddress(params.ownerAddress)), BigInt(params.tokenId)]
+  });
 }
 
 export async function readErc1155TokenExists(params: {
