@@ -331,8 +331,11 @@ same under **Operations → Background workers**.
 
 ## 6. Database Bootstrap
 
-In production mode, the worker does not auto-bootstrap validators and indexes. Run `npm run db:init`
-after the first deploy, and again after any deploy that adds fields or indexes — it is idempotent.
+In production mode, the worker creates missing indexes on every start (log line
+`[worker] MongoDB indexes ensured`; a failure is logged and sent to Sentry, the worker keeps
+running). Validators, TTL changes on existing indexes and the bootstrap API client still need
+`db:init`. Run it after the first deploy, and again after any deploy that adds fields — it is
+idempotent.
 
 `db:init` uses the `collMod` command for schema validators and index retention, which requires
 `dbAdmin` on the database. The `root` user from step 2 has it; the `nft_app` user does not, on
@@ -354,6 +357,15 @@ $env:API_BOOTSTRAP_KEY = "<same-value-as-coolify>"
 $env:API_BOOTSTRAP_SECRET = "<same-value-as-coolify>"
 $env:API_BOOTSTRAP_SCOPES = "collections:read,tokens:read,owners:read,search:read,refresh:token,refresh:collection,refresh:media,reindex:write,collections:write,admin:read"
 npm run db:init
+```
+
+Or from the Coolify terminal of the **worker** container (the image has no tsx, so the scripts are
+shipped as bundles in `dist/tools/`); prefix the command with the root URI:
+
+```
+MONGODB_URI='mongodb://root:<url-encoded-password>@<mongo-host>:27017/?authSource=admin' node dist/tools/init-db.js
+node dist/tools/ensure-indexes.js
+node dist/tools/create-api-client.js --client-id <id> --scopes <csv>
 ```
 
 ## 7. Backups
