@@ -38,6 +38,7 @@ import {
   listErc1155Balances,
   findTokenByIdentity,
   replaceErc1155BalancesForToken,
+  setCollectionSyncStatus,
   setErc1155BalanceForOwner,
   upsertErc721Ownership,
   upsertCollection,
@@ -66,6 +67,7 @@ import {
   uploadStorageObject
 } from "@nft-platform/storage";
 import { assertSafeRemoteUrl, safeRemoteFetch } from "../safe-remote-fetch";
+import { detectSpamText, type SpamTextSignal } from "../spam-heuristic";
 
 type JobProcessingContext = {
   database: Db;
@@ -676,6 +678,17 @@ async function handleRefreshToken(
     metadataError = error instanceof Error ? error.message : String(error);
   }
 
+  const spamSignal = detectSpamText({
+    tokenName: metadata?.name ?? null,
+    description: metadata?.description ?? null,
+    collectionName: collection.name,
+    collectionSymbol: collection.symbol
+  });
+
+  if (spamSignal) {
+    return quarantineSpamCollection({ payload, collection, context, signal: spamSignal, updatedAt: now });
+  }
+
   const metadataHashChanged = Boolean(
     metadata?.payloadHash && metadata.payloadHash !== existingToken?.metadataHash
   );
@@ -903,6 +916,46 @@ function shouldBackfillImageDerivatives(
   }
 
   return !imageAsset.cdnUrlOptimized || !imageAsset.cdnUrlThumbnail;
+}
+
+/**
+ * A scam airdrop is a property of the whole contract, not of one token: drop what this job wrote
+ * for it and disable the collection, so every later job and wallet discover for it is refused.
+ * An operator can re-enable it through the collection status endpoint if the heuristic was wrong.
+ */
+async function quarantineSpamCollection(params: {
+  payload: RefreshTokenJob;
+  collection: CollectionDocument;
+  context: JobProcessingContext;
+  signal: SpamTextSignal;
+  updatedAt: Date;
+}): Promise<Record<string, unknown>> {
+  await deleteTokenAndDependents({
+    database: params.context.database,
+    chainId: params.payload.chainId,
+    contractAddress: params.payload.contractAddress,
+    tokenId: params.payload.tokenId
+  });
+  await setCollectionSyncStatus({
+    database: params.context.database,
+    chainId: params.payload.chainId,
+    contractAddress: params.payload.contractAddress,
+    syncStatus: "disabled",
+    updatedAt: params.updatedAt
+  });
+
+  console.log("[worker] disabled spam collection", {
+    chainId: params.payload.chainId,
+    contractAddress: params.payload.contractAddress,
+    tokenId: params.payload.tokenId,
+    signal: params.signal
+  });
+
+  return {
+    skipped: true,
+    reason: "spam",
+    signal: params.signal
+  };
 }
 
 async function removeMissingTokenFromReadModel(params: {
