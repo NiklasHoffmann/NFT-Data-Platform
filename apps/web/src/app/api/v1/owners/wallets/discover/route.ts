@@ -21,6 +21,11 @@ import {
   persistQueueBackedJobRecord
 } from "../../../../../../services/jobs/queue-job-service";
 import { serializeEnrichedTokens } from "../../../../../../lib/token-response";
+import {
+  buildHoldingKey,
+  findTokensNotHeldByWallet,
+  notHeldByWalletMessage
+} from "../../../../../../lib/wallet-holding-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -84,6 +89,16 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
     serializedCollections.map((collection) => [`${collection.chainId}:${collection.contractAddress}`, collection])
   );
   const now = new Date();
+  // Only items that would be queued need the on-chain check: known tokens answer from the read
+  // model, and disabled collections are refused anyway.
+  const tokensNotHeld = await findTokensNotHeldByWallet({
+    ownerAddress: validatedPayload.ownerAddress,
+    items: requestedItems.filter((item) => {
+      const identity = `${item.chainId}:${item.contractAddress}:${item.tokenId}`;
+      return !tokensByIdentity.has(identity) &&
+        !isDisabledCollection(collectionsByIdentity.get(`${item.chainId}:${item.contractAddress}`) ?? null);
+    })
+  });
 
   const responseItems = await Promise.all(requestedItems.map(async (item) => {
     const tokenIdentity = `${item.chainId}:${item.contractAddress}:${item.tokenId}`;
@@ -121,6 +136,21 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
         token: null,
         collection,
         message: collectionDisabledMessage
+      };
+    }
+
+    if (tokensNotHeld.has(buildHoldingKey(item))) {
+      return {
+        chainId: item.chainId,
+        contractAddress: item.contractAddress,
+        tokenId: item.tokenId,
+        ownerAddress: validatedPayload.ownerAddress,
+        discoveryStatus: "failed" as const,
+        queuedJobId: null,
+        jobId: null,
+        token: null,
+        collection: null,
+        message: notHeldByWalletMessage
       };
     }
 
