@@ -34,6 +34,10 @@ const workerRuntimeConfigSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(4),
   WORKER_RATE_LIMIT_MAX: z.coerce.number().int().nonnegative().default(0),
   WORKER_RATE_LIMIT_DURATION_MS: z.coerce.number().int().positive().default(1_000),
+  // How long a shutdown waits for active jobs before abandoning them. Keep it below the
+  // container's stop_grace_period (120 s in docker-compose.coolify.yml), or Docker kills the
+  // process first and the jobs count as stalled.
+  WORKER_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(90_000),
   METADATA_SWEEP_ENABLED: z.string().default("false"),
   METADATA_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
   METADATA_SWEEP_BATCH_SIZE: z.coerce.number().int().positive().default(25),
@@ -113,6 +117,7 @@ export type WorkerRuntimeConfig = {
   workerConcurrency: number;
   workerRateLimitMax: number;
   workerRateLimitDurationMs: number;
+  workerShutdownTimeoutMs: number;
   metadataSweepEnabled: boolean;
   metadataSweepIntervalMs: number;
   metadataSweepBatchSize: number;
@@ -162,6 +167,7 @@ export function getWorkerRuntimeConfig(): WorkerRuntimeConfig {
     workerConcurrency: parsed.WORKER_CONCURRENCY,
     workerRateLimitMax: parsed.WORKER_RATE_LIMIT_MAX,
     workerRateLimitDurationMs: parsed.WORKER_RATE_LIMIT_DURATION_MS,
+    workerShutdownTimeoutMs: parsed.WORKER_SHUTDOWN_TIMEOUT_MS,
     metadataSweepEnabled: parsed.METADATA_SWEEP_ENABLED.trim().toLowerCase() === "true",
     metadataSweepIntervalMs: parsed.METADATA_SWEEP_INTERVAL_MS,
     metadataSweepBatchSize: parsed.METADATA_SWEEP_BATCH_SIZE,

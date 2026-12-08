@@ -500,7 +500,10 @@ and the alarm arrives. Start the worker again and the monitor recovers on its ow
    "no healthcheck" means a service in the deployed compose file lacks one.
 2. `GET /api/health` returns all dependencies as `ok`.
 3. Trigger one media refresh and verify storage object appears in `nft-media`.
-4. Redeploy app and confirm Mongo/Redis/RustFS containers are not restarted.
+4. Redeploy app and confirm Mongo/Redis/RustFS containers are not restarted. The worker log shows
+   `[worker] shutting down on SIGTERM, waiting for active jobs` and then `all workers closed`; a
+   redeploy does not leave stalled jobs behind (Sentry shows no `job stalled` issue). Web and
+   worker run as the unprivileged `node` user: `whoami` in their Coolify terminal prints `node`.
 5. Read one indexed token and confirm the response carries a `freshness` block.
 6. Confirm no collection document is missing `indexedTokenCount`, `holderCount`, or
    `previewTokenId`, which would mean step 6 was skipped.
