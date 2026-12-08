@@ -2901,6 +2901,34 @@ export async function replaceErc1155BalancesForCollection(
   );
 }
 
+/**
+ * Writes one holder's ERC-1155 balance and leaves every other holder of the token untouched.
+ * A zero balance removes that holder's row.
+ */
+export async function setErc1155BalanceForOwner(
+  database: Db,
+  params: Omit<Erc1155BalanceDocument, "_id">
+): Promise<void> {
+  const filter = {
+    chainId: params.chainId,
+    contractAddress: normalizeContractAddress(params.contractAddress),
+    tokenId: params.tokenId,
+    ownerAddress: normalizeWalletAddress(params.ownerAddress)
+  };
+  const collection = getMongoCollections(database).erc1155Balances;
+
+  if (BigInt(params.balance) > 0n) {
+    await collection.replaceOne(
+      filter,
+      { ...filter, balance: params.balance, updatedAt: params.updatedAt },
+      { upsert: true }
+    );
+    return;
+  }
+
+  await collection.deleteOne(filter);
+}
+
 export async function replaceErc1155BalancesForToken(
   database: Db,
   params: {

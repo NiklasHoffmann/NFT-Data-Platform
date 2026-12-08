@@ -75,6 +75,7 @@ vi.mock("@nft-platform/db", async () => {
     refreshCollectionMaterializedStats: vi.fn(async () => undefined),
     findAllErc1155BalancesForToken: vi.fn(async () => []),
     replaceErc1155BalancesForToken: vi.fn(async () => undefined),
+    setErc1155BalanceForOwner: vi.fn(async () => undefined),
     listTokens: vi.fn(async () => []),
     listErc1155Balances: vi.fn(async () => [])
   };
@@ -83,7 +84,8 @@ vi.mock("@nft-platform/db", async () => {
 vi.mock("@nft-platform/chain", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@nft-platform/chain")>()),
   getChainPublicClient: vi.fn(() => ({})),
-  readTokenOnChain: vi.fn()
+  readTokenOnChain: vi.fn(),
+  readErc1155BalanceOf: vi.fn()
 }));
 
 vi.mock("@nft-platform/storage", async (importOriginal) => ({
@@ -117,7 +119,7 @@ vi.mock("node:dns/promises", () => {
 });
 
 const { lookup } = await import("node:dns/promises");
-const { readTokenOnChain } = await import("@nft-platform/chain");
+const { readErc1155BalanceOf, readTokenOnChain } = await import("@nft-platform/chain");
 const db = await import("@nft-platform/db");
 const { processQueueJob } = await import("./jobs/processors");
 const { setRemoteTransportForTests } = await import("./safe-remote-fetch");
@@ -545,6 +547,39 @@ describe("refresh-token", () => {
     await expect(
       runJob(queueNames.refreshToken, buildJob({ ...tokenJobData, chainId: 999_999 }))
     ).rejects.toThrow("Unsupported chainId 999999");
+  });
+});
+
+describe("refresh-token for ERC-1155 from wallet discover", () => {
+  const erc1155Job = { ...tokenJobData, forceMetadata: true, forceOwnership: true, ownerAddress };
+
+  // The fake public client has no methods, so any log scan (getBlockNumber/getLogs) would throw:
+  // a passing job proves the worker never replayed the Transfer history.
+  it("stores only the requesting wallet's balance instead of scanning the history", async () => {
+    seedCollection({ standard: "erc1155", deployBlock: 100 });
+    mockOnChainToken({ ownerAddress: null, supplyQuantity: null });
+    vi.mocked(readErc1155BalanceOf).mockResolvedValueOnce(3n);
+    fetchMock.mockResolvedValueOnce(jsonResponse({ name: "Edition", image: imageUrl }));
+
+    const result = await runJob(queueNames.refreshToken, buildJob(erc1155Job));
+
+    expect(result).toMatchObject({ tokenCreated: true });
+    expect(db.setErc1155BalanceForOwner).toHaveBeenCalledWith(
+      context.database,
+      expect.objectContaining({ tokenId: "1", ownerAddress, balance: "3" })
+    );
+    expect(db.replaceErc1155BalancesForToken).not.toHaveBeenCalled();
+  });
+
+  it("keeps the full holder rebuild when no wallet is named", async () => {
+    seedCollection({ standard: "erc1155", deployBlock: null });
+    mockOnChainToken({ ownerAddress: null, supplyQuantity: "5" });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ name: "Edition", image: imageUrl }));
+
+    await runJob(queueNames.refreshToken, buildJob({ ...tokenJobData, forceOwnership: true }));
+
+    expect(readErc1155BalanceOf).not.toHaveBeenCalled();
+    expect(db.setErc1155BalanceForOwner).not.toHaveBeenCalled();
   });
 });
 
