@@ -1,4 +1,5 @@
-// Bundles the worker into dist/main.js, so production runs plain node instead of tsx.
+// Bundles the worker into dist/main.js, so production runs plain node instead of tsx, and the
+// operator scripts into dist/tools/ for the same reason.
 //
 // Everything is bundled, including the workspace packages (@nft-platform/*, shipped as
 // TypeScript source) and pure-JS libraries such as viem and zod, except the packages below. They
@@ -17,9 +18,7 @@ export const externalPackages = [
   "sharp"
 ];
 
-await build({
-  entryPoints: ["src/main.ts"],
-  outfile: "dist/main.js",
+const shared = {
   bundle: true,
   platform: "node",
   target: "node22",
@@ -31,4 +30,18 @@ await build({
     js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);'
   },
   logLevel: "info"
+};
+
+await build({ ...shared, entryPoints: ["src/main.ts"], outfile: "dist/main.js" });
+
+// Operator tools from the repo's scripts/ folder. The production image has no tsx, so
+// `npm run db:init` and friends cannot run there; these run as `node dist/tools/<name>.js`.
+await build({
+  ...shared,
+  entryPoints: {
+    "init-db": "../../scripts/init-db.ts",
+    "ensure-indexes": "../../scripts/ensure-indexes.ts",
+    "create-api-client": "../../scripts/create-api-client.ts"
+  },
+  outdir: "dist/tools"
 });

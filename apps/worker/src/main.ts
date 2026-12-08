@@ -5,6 +5,7 @@ import { Worker } from "bullmq";
 import IORedis from "ioredis";
 import {
   closeMongoClientSingleton,
+  ensureCoreIndexes,
   getMongoDatabase,
   initializePlatformDatabase
 } from "@nft-platform/db";
@@ -62,7 +63,20 @@ async function bootstrap(): Promise<void> {
       await initializePlatformDatabase({ database });
     }
   } else {
-    console.log("[worker] skipping database bootstrap in production; run npm run db:init separately for validators, indexes, and bootstrap API client sync.");
+    // Indexes only: createIndex is part of readWrite, validators (collMod) are not. Without them
+    // unique identities are not enforced and the audit log TTL never runs, so a missing index must
+    // not wait for someone to remember db:init. A failure (e.g. duplicates blocking a unique index)
+    // is reported but does not stop the worker.
+    try {
+      await ensureCoreIndexes(database);
+      console.log("[worker] MongoDB indexes ensured");
+    } catch (error) {
+      console.error(
+        "[worker] MongoDB index check failed; fix the cause, then run node dist/tools/ensure-indexes.js",
+        error
+      );
+      captureWorkerError(error, { source: "ensure-indexes" });
+    }
   }
 
   await logMongoAuth(database, config.nodeEnv);
