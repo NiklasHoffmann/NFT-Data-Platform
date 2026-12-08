@@ -76,6 +76,17 @@ vi.mock("@nft-platform/db", async () => {
     findAllErc1155BalancesForToken: vi.fn(async () => []),
     replaceErc1155BalancesForToken: vi.fn(async () => undefined),
     setErc1155BalanceForOwner: vi.fn(async () => undefined),
+    setCollectionSyncStatus: vi.fn(
+      async (params: { chainId: number; contractAddress: string; syncStatus: string }) => {
+        const collection = state.collections.find((entry) => sameIdentity(entry, params));
+
+        if (collection) {
+          Object.assign(collection, { syncStatus: params.syncStatus });
+        }
+
+        return collection ?? null;
+      }
+    ),
     listTokens: vi.fn(async () => []),
     listErc1155Balances: vi.fn(async () => [])
   };
@@ -547,6 +558,30 @@ describe("refresh-token", () => {
     await expect(
       runJob(queueNames.refreshToken, buildJob({ ...tokenJobData, chainId: 999_999 }))
     ).rejects.toThrow("Unsupported chainId 999999");
+  });
+});
+
+describe("refresh-token spam airdrops", () => {
+  it("drops the token and disables the collection when the metadata is scam bait", async () => {
+    seedCollection();
+    mockOnChainToken();
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        name: "$5,000 USDC Reward",
+        description: "Claim your reward at usdc-bonus.com",
+        image: imageUrl
+      })
+    );
+
+    const result = await runJob(queueNames.refreshToken, buildJob(tokenJobData));
+
+    expect(result).toMatchObject({ skipped: true, reason: "spam", signal: "bait_with_link" });
+    expect(state.tokens).toHaveLength(0);
+    expect(db.upsertToken).not.toHaveBeenCalled();
+    expect(db.setCollectionSyncStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ chainId, contractAddress, syncStatus: "disabled" })
+    );
+    expect(state.queuedMediaJobs).toEqual([]);
   });
 });
 

@@ -23,8 +23,8 @@ import {
 import { serializeEnrichedTokens } from "../../../../../../lib/token-response";
 import {
   buildHoldingKey,
-  findTokensNotHeldByWallet,
-  notHeldByWalletMessage
+  findRejectedWalletTokens,
+  rejectedHoldingMessages
 } from "../../../../../../lib/wallet-holding-guard";
 
 export const dynamic = "force-dynamic";
@@ -91,7 +91,7 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
   const now = new Date();
   // Only items that would be queued need the on-chain check: known tokens answer from the read
   // model, and disabled collections are refused anyway.
-  const tokensNotHeld = await findTokensNotHeldByWallet({
+  const rejectedTokens = await findRejectedWalletTokens({
     ownerAddress: validatedPayload.ownerAddress,
     items: requestedItems.filter((item) => {
       const identity = `${item.chainId}:${item.contractAddress}:${item.tokenId}`;
@@ -139,7 +139,9 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
       };
     }
 
-    if (tokensNotHeld.has(buildHoldingKey(item))) {
+    const rejectedVerdict = rejectedTokens.get(buildHoldingKey(item));
+
+    if (rejectedVerdict) {
       return {
         chainId: item.chainId,
         contractAddress: item.contractAddress,
@@ -150,7 +152,7 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
         jobId: null,
         token: null,
         collection: null,
-        message: notHeldByWalletMessage
+        message: rejectedHoldingMessages[rejectedVerdict]
       };
     }
 

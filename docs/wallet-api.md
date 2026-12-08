@@ -88,8 +88,16 @@ Before queueing a missing NFT, the API checks on-chain (`ownerOf` for ERC-721, `
 ERC-1155) that `ownerAddress` really holds it. If the chain says no, the item comes back as
 `discoveryStatus: "failed"` with a `message`, and nothing is stored. This keeps spam airdrops out of
 the read model: they only emit a Transfer event to the wallet, so event-based indexers list them,
-but the wallet never owns them. Treat `failed` as final and do not poll it again. If the check
-cannot answer (unknown standard, RPC error), the item is queued as before.
+but the wallet never owns them. Two more cases are refused the same way: an ERC-1155 contract that
+also reports a balance for a random unused address (fake `balanceOf`), and a contract that answers
+neither `ownerOf` nor `balanceOf` although the RPC works (no NFT). Treat `failed` as final and do not
+poll it again. If the RPC itself fails, the item is queued as before.
+
+Tokens a wallet really holds can still be scam airdrops. After fetching metadata, the worker checks
+the token name, collection name/symbol and description for scam bait (a domain in the name, or
+words like claim/airdrop/reward together with a link or a money amount). On a match it drops the
+token and sets the collection to `disabled`, so later discovers answer `failed` for it. A wrongly
+flagged collection is re-enabled through `POST /api/v1/collections/{chainId}/{contractAddress}/status`.
 
 Using the repository helper script:
 

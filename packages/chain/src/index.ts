@@ -667,6 +667,76 @@ export async function readTokenHeldByOwner(params: {
   return null;
 }
 
+export type WalletTokenHoldingVerdict =
+  | "held"
+  | "not_held"
+  | "fake_balance"
+  | "not_nft"
+  | "unknown";
+
+/**
+ * Like `readTokenHeldByOwner`, but also catches the two spam tricks that pass a plain holding check:
+ *
+ * - `fake_balance`: an ERC-1155 contract that reports a balance for any address. It is asked for
+ *   `probeAddress` too, a fresh random address that can never have received a token.
+ * - `not_nft`: the RPC answers, but the contract answers neither `ownerOf` nor `balanceOf`, so it is
+ *   no ERC-721/1155 token at all (or has no code).
+ *
+ * `unknown` means the RPC itself failed, so callers keep their normal path.
+ */
+export async function inspectWalletTokenHolding(params: {
+  client: PublicClient;
+  contractAddress: string;
+  tokenId: string;
+  ownerAddress: string;
+  probeAddress: string;
+}): Promise<WalletTokenHoldingVerdict> {
+  const address = getAddress(params.contractAddress);
+  const owner = normalizeWalletAddress(params.ownerAddress);
+
+  const erc721Owner = await safeReadContract<Address>({
+    client: params.client,
+    address,
+    abi: erc721MetadataAbi,
+    functionName: "ownerOf",
+    args: [BigInt(params.tokenId)]
+  });
+
+  if (erc721Owner) {
+    return normalizeWalletAddress(erc721Owner) === owner ? "held" : "not_held";
+  }
+
+  const ownerBalance = await readErc1155BalanceOf({
+    client: params.client,
+    contractAddress: params.contractAddress,
+    tokenId: params.tokenId,
+    ownerAddress: owner
+  });
+
+  if (ownerBalance !== null) {
+    if (ownerBalance === 0n) {
+      return "not_held";
+    }
+
+    const probeBalance = await readErc1155BalanceOf({
+      client: params.client,
+      contractAddress: params.contractAddress,
+      tokenId: params.tokenId,
+      ownerAddress: params.probeAddress
+    });
+
+    return probeBalance !== null && probeBalance > 0n ? "fake_balance" : "held";
+  }
+
+  try {
+    await params.client.getBytecode({ address });
+  } catch {
+    return "unknown";
+  }
+
+  return "not_nft";
+}
+
 /**
  * ERC-1155 `balanceOf(owner, id)` at the latest block. One plain eth_call, so it works on RPCs that
  * refuse historical log queries. Returns null when the contract does not answer.
