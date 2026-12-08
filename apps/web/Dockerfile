@@ -25,8 +25,12 @@ ENV PORT=3000
 
 # Standalone output bundles only the required node_modules.
 # Static assets and public folder must be copied separately.
-COPY --from=builder /app/apps/web/.next/standalone ./
-COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
+# Owned by the unprivileged "node" user of the base image, which runs the server. Next writes its
+# own cache below apps/web/.next at runtime, so the files must be writable by that user.
+COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
+
+USER node
 
 EXPOSE 3000
 

@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "start": "tsx src/main.ts",
+    "build": "node scripts/build.mjs",
+    "start": "node --enable-source-maps dist/main.js",
+    "start:dev": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
     "@nft-platform/chain": "file:../../packages/chain",
     "@nft-platform/db": "file:../../packages/db",
     "@nft-platform/domain": "file:../../packages/domain",
@@ -21,10 +24,12 @@
     "bullmq": "^5.46.1",
     "ioredis": "^5.4.2",
     "mongodb": "^7.10.0",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
     "typescript": "^5.8.3",
     "vitest": "^5.1.2"
   }

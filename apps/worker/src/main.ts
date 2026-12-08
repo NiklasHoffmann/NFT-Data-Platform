@@ -21,6 +21,7 @@ import {
 import { startWorkerHeartbeat } from "./heartbeat";
 import { startMetadataSweepLoop } from "./metadata-sweep";
 import { logMongoAuth } from "./mongo-auth";
+import { closeWorkers } from "./shutdown";
 import { configureMetadataFetchTimeout, processQueueJob } from "./jobs/processors";
 
 loadLocalEnvFiles({
@@ -182,12 +183,25 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  let shuttingDown = false;
+
   const shutdown = async (signal: NodeJS.Signals) => {
-    console.log(`[worker] shutting down on ${signal}`);
+    // Docker sends SIGTERM once, but Ctrl+C in a terminal can arrive twice; a second call would
+    // close everything again while the first is still waiting for jobs.
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+
+    const startedAt = Date.now();
+    console.log(`[worker] shutting down on ${signal}, waiting for active jobs`, {
+      timeoutMs: config.workerShutdownTimeoutMs
+    });
     await stopWorkerHeartbeat();
     await stopChainIndexingLoop();
     await stopMetadataSweepLoop();
-    await Promise.all(workers.map((worker) => worker.close()));
+    await closeWorkers(workers, config.workerShutdownTimeoutMs);
+    console.log("[worker] all workers closed", { durationMs: Date.now() - startedAt });
     await connection.quit();
     if (readCacheConnection !== connection) {
       await readCacheConnection.quit().catch(() => undefined);

@@ -78,6 +78,10 @@ services:
       context: .
       dockerfile: apps/worker/Dockerfile
     restart: unless-stopped
+    # On a redeploy the worker stops taking new jobs and lets active ones finish. Docker's default
+    # of 10 s kills it mid-job, and BullMQ then reports the job as stalled. The worker abandons
+    # jobs itself after WORKER_SHUTDOWN_TIMEOUT_MS (90 s), so it exits before this runs out.
+    stop_grace_period: 120s
     environment:
       NODE_ENV: production
       SENTRY_DSN: ${SENTRY_DSN:-}
@@ -115,6 +119,7 @@ services:
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
       WORKER_RATE_LIMIT_MAX: ${WORKER_RATE_LIMIT_MAX:-0}
       WORKER_RATE_LIMIT_DURATION_MS: ${WORKER_RATE_LIMIT_DURATION_MS:-1000}
+      WORKER_SHUTDOWN_TIMEOUT_MS: ${WORKER_SHUTDOWN_TIMEOUT_MS:-90000}
       METADATA_SWEEP_ENABLED: ${METADATA_SWEEP_ENABLED:-false}
       METADATA_SWEEP_INTERVAL_MS: ${METADATA_SWEEP_INTERVAL_MS:-60000}
       METADATA_SWEEP_BATCH_SIZE: ${METADATA_SWEEP_BATCH_SIZE:-25}
