@@ -74,7 +74,7 @@ export async function guardContractAddress(params: {
   }
 }
 
-function buildRpcUrlsFromEnv(): Record<number, string> {
+export function buildRpcUrlsFromEnv(): Record<number, string> {
   const rpcUrls: Record<number, string> = {};
 
   for (const chain of supportedChains) {

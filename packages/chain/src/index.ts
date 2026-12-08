@@ -57,6 +57,10 @@ const erc1155ExistsAbi = parseAbi([
   "function exists(uint256 id) view returns (bool)"
 ]);
 
+const erc1155BalanceAbi = parseAbi([
+  "function balanceOf(address account, uint256 id) view returns (uint256)"
+]);
+
 const erc1155TransferSingleEvent = parseAbiItem(
   "event TransferSingle(address indexed operator, address indexed from, address indexed to, uint256 id, uint256 value)"
 );
@@ -617,6 +621,51 @@ export async function readTokenOnChain(params: {
     ownerAddress: null,
     supplyQuantity: totalSupply !== null ? totalSupply.toString() : null
   };
+}
+
+/**
+ * Answers whether `ownerAddress` holds the token right now, read from the contract itself rather
+ * than from Transfer events: spam airdrops emit Transfer events to wallets whose `ownerOf` or
+ * `balanceOf` never changes, so event-based indexers report holdings that do not exist.
+ *
+ * Tries ERC-721 `ownerOf` first, then ERC-1155 `balanceOf`. Returns null when neither call answers
+ * (unknown standard, reverting contract, RPC trouble), so callers can fall back to their normal path.
+ */
+export async function readTokenHeldByOwner(params: {
+  client: PublicClient;
+  contractAddress: string;
+  tokenId: string;
+  ownerAddress: string;
+}): Promise<boolean | null> {
+  const address = getAddress(params.contractAddress);
+  const tokenIdBigInt = BigInt(params.tokenId);
+  const owner = normalizeWalletAddress(params.ownerAddress);
+
+  const erc721Owner = await safeReadContract<Address>({
+    client: params.client,
+    address,
+    abi: erc721MetadataAbi,
+    functionName: "ownerOf",
+    args: [tokenIdBigInt]
+  });
+
+  if (erc721Owner) {
+    return normalizeWalletAddress(erc721Owner) === owner;
+  }
+
+  const erc1155Balance = await safeReadContract<bigint>({
+    client: params.client,
+    address,
+    abi: erc1155BalanceAbi,
+    functionName: "balanceOf",
+    args: [getAddress(owner), tokenIdBigInt]
+  });
+
+  if (erc1155Balance !== null) {
+    return erc1155Balance > 0n;
+  }
+
+  return null;
 }
 
 export async function readErc1155TokenExists(params: {

@@ -84,6 +84,13 @@ npm run api:request -- POST "http://localhost:3000/api/v1/owners/wallets/discove
 
 This endpoint returns already indexed NFTs immediately and queues missing NFTs for token refresh.
 
+Before queueing a missing NFT, the API checks on-chain (`ownerOf` for ERC-721, `balanceOf` for
+ERC-1155) that `ownerAddress` really holds it. If the chain says no, the item comes back as
+`discoveryStatus: "failed"` with a `message`, and nothing is stored. This keeps spam airdrops out of
+the read model: they only emit a Transfer event to the wallet, so event-based indexers list them,
+but the wallet never owns them. Treat `failed` as final and do not poll it again. If the check
+cannot answer (unknown standard, RPC error), the item is queued as before.
+
 Using the repository helper script:
 
 ```bash
