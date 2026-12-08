@@ -575,7 +575,7 @@ describe("refresh-token spam airdrops", () => {
 
     const result = await runJob(queueNames.refreshToken, buildJob(tokenJobData));
 
-    expect(result).toMatchObject({ skipped: true, reason: "spam", signal: "bait_with_link" });
+    expect(result).toMatchObject({ skipped: true, reason: "spam", signal: "amount_in_name" });
     expect(state.tokens).toHaveLength(0);
     expect(db.upsertToken).not.toHaveBeenCalled();
     expect(db.setCollectionSyncStatus).toHaveBeenCalledWith(
