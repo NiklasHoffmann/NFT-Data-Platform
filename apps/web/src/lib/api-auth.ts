@@ -19,6 +19,7 @@ import { getWebRuntimeConfig } from "./env";
 import { logger } from "./logger";
 import { getWebMongoDatabase } from "./mongodb";
 import { getRedisClient } from "./redis";
+import { RequestBodyTooLargeError, readBodyTextWithLimit, truncateForLog } from "./request-guards";
 
 type AuthorizedRequest = {
   client: AuthenticatedApiClient;
@@ -33,6 +34,8 @@ type AuthorizedRequest = {
 type AuthenticationFailure = {
   ok: false;
   response: Response;
+  /** Answered without looking at the request; not worth an audit document. */
+  skipAudit?: boolean;
   clientId: string;
   ip: string | null;
   rateLimitDecision: "allow" | "deny";
@@ -133,6 +136,18 @@ export function withAuthenticatedRoute<TContext>(
 
     if (!authResult.ok) {
       const responseTimeMs = Date.now() - startedAt;
+      const status = authResult.response.status;
+
+      if (status === 401 || status === 403) {
+        void recordAuthFailure(authResult.ip);
+      }
+
+      // Once an address is over the failure limit, its requests are answered from Redis alone:
+      // no MongoDB lookup and no audit document per attempt, so a flood of bad credentials
+      // cannot turn into a flood of database writes.
+      if (authResult.skipAudit) {
+        return authResult.response;
+      }
 
       scheduleAuditLog({
         clientId: authResult.clientId,
@@ -241,9 +256,19 @@ export async function authenticateApiRequest(
 ): Promise<AuthenticationResult> {
   const config = getWebRuntimeConfig();
   const ip = resolveRequestIp(request.headers, { trustedProxyHops: config.trustedProxyHops });
-  const bodyText = request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
   const headerValues = extractAuthHeaders(request.headers);
-  const database = getWebMongoDatabase();
+
+  if (await hasExceededAuthFailureLimit(ip)) {
+    return buildFailureResponse({
+      clientId: headerValues ? truncateForLog(headerValues.clientId) : "unknown",
+      ip,
+      rateLimitDecision: "deny",
+      status: 429,
+      code: authFailureLimitCode,
+      message: "Too many failed authentication attempts from this address. Try again in a minute.",
+      skipAudit: true
+    });
+  }
 
   if (!headerValues) {
     return buildFailureResponse({
@@ -256,6 +281,29 @@ export async function authenticateApiRequest(
     });
   }
 
+  let bodyText = "";
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    try {
+      bodyText = await readBodyTextWithLimit(request.body, config.apiMaxRequestBytes);
+    } catch (error) {
+      if (!(error instanceof RequestBodyTooLargeError)) {
+        throw error;
+      }
+
+      return buildFailureResponse({
+        clientId: truncateForLog(headerValues.clientId),
+        ip,
+        rateLimitDecision: "allow",
+        status: 413,
+        code: "request_too_large",
+        message: "The request body exceeds the configured maximum size."
+      });
+    }
+  }
+
+  const database = getWebMongoDatabase();
+
   const resolvedClient = await resolveApiClient({
     headerClientId: headerValues.clientId,
     apiKey: headerValues.apiKey,
@@ -264,7 +312,7 @@ export async function authenticateApiRequest(
 
   if (!resolvedClient) {
     return buildFailureResponse({
-      clientId: headerValues.clientId,
+      clientId: truncateForLog(headerValues.clientId),
       ip,
       rateLimitDecision: "allow",
       status: 401,
@@ -512,6 +560,49 @@ async function resolveApiClient(params: {
   };
 }
 
+const authFailureLimitCode = "auth_failure_limit_exceeded";
+const authFailureWindowSeconds = 60;
+
+/**
+ * Failed attempts per client address and minute before further requests from it are refused
+ * without being looked at. A correctly configured consumer never fails authentication, so the
+ * limit only has to leave room for clock skew and a key rotation.
+ */
+const authFailureLimitPerMinute = 30;
+
+function authFailureKey(ip: string | null): string {
+  const bucket = Math.floor(Date.now() / 1000 / authFailureWindowSeconds);
+  return `auth-failures:${ip ?? "unknown"}:${bucket}`;
+}
+
+async function hasExceededAuthFailureLimit(ip: string | null): Promise<boolean> {
+  try {
+    const redis = getRedisClient();
+    await redis.connect().catch(() => undefined);
+    const count = Number(await redis.get(authFailureKey(ip)));
+    return Number.isFinite(count) && count >= authFailureLimitPerMinute;
+  } catch {
+    // Fails open: the replay guard and the per-client rate limit still need Redis and fail
+    // closed on their own.
+    return false;
+  }
+}
+
+async function recordAuthFailure(ip: string | null): Promise<void> {
+  try {
+    const redis = getRedisClient();
+    await redis.connect().catch(() => undefined);
+    const key = authFailureKey(ip);
+    const count = await redis.incr(key);
+
+    if (count === 1) {
+      await redis.expire(key, authFailureWindowSeconds + 5);
+    }
+  } catch (error) {
+    logger.warn("auth_failure_counter_unavailable", { error });
+  }
+}
+
 async function consumeRateLimit(params: {
   clientId: string;
   limit: number;
@@ -627,9 +718,11 @@ function buildFailureResponse(params: {
   status: number;
   code: string;
   message: string;
+  skipAudit?: boolean;
 }): AuthenticationFailure {
   return {
     ok: false,
+    ...(params.skipAudit ? { skipAudit: true } : {}),
     clientId: params.clientId,
     ip: params.ip,
     rateLimitDecision: params.rateLimitDecision,
