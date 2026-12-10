@@ -45,6 +45,22 @@ Required headers:
 - `x-signature`
 - `x-timestamp`
 
+The signature is a hex HMAC-SHA256 with the client secret over four lines joined by `\n`:
+the upper-case method, the path including the query string, the hex SHA-256 of the body (of the
+empty string for GET), and the `x-timestamp` value. Rules worth knowing:
+
+- `x-timestamp` is Unix time in seconds or milliseconds and must be within
+  `AUTH_MAX_TIMESTAMP_SKEW_SEC` (default 300 s) of the server clock.
+- Every signed request is accepted once. Two identical requests with the same timestamp are a
+  replay (`409 replayed_request`), so a client that sends the same GET more than once per second
+  uses millisecond timestamps.
+- Sign the query string the way `URLSearchParams` writes it (spaces as `+`). The server checks
+  the signature against the query as it re-serializes it, so `%20` fails with
+  `invalid_signature`.
+- Bodies above `API_MAX_REQUEST_BYTES` (default 1 MB) are refused with `413`.
+- After 30 failed authentication attempts (401 or 403) within a minute, further requests from
+  the same address get `429 auth_failure_limit_exceeded` until the minute is over.
+
 The repository already includes a signed request helper:
 
 ```bash

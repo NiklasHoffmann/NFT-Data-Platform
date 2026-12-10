@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { isCrossSiteStateChange } from "./lib/request-guards";
 
 const defaultApiMaxRequestBytes = 1_048_576;
 const apiWriteMethods = new Set(["POST", "PUT", "PATCH"]);
@@ -17,6 +18,25 @@ export function middleware(request: NextRequest): NextResponse {
   // marketplace reach it, and the health and media routes have to stay reachable for
   // monitoring and previews.
   if (!isApiRoute(request)) {
+    // The browser sends the operator's basic-auth credentials with any request to this host,
+    // also with a form that a foreign page submits, so the UI's POST routes (discover,
+    // remirror, ...) refuse writes that do not come from the UI itself.
+    if (
+      isCrossSiteStateChange({
+        method: request.method,
+        host: request.headers.get("host"),
+        origin: request.headers.get("origin"),
+        secFetchSite: request.headers.get("sec-fetch-site")
+      })
+    ) {
+      return buildErrorResponse({
+        status: 403,
+        error: "cross_site_request_blocked",
+        message: "State-changing requests to the operator UI must come from the UI itself.",
+        request
+      });
+    }
+
     const operatorUiDenial = denyOperatorUiRequest(request);
 
     if (operatorUiDenial) {
