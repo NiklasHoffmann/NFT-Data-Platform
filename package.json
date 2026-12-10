@@ -13,6 +13,8 @@
     "api:request": "tsx scripts/hmac-request.ts",
     "db:init": "tsx scripts/init-db.ts",
     "db:ensure-indexes": "tsx scripts/ensure-indexes.ts",
+    "load:seed": "tsx scripts/load-test/seed.ts",
+    "load:run": "tsx scripts/load-test/run.ts",
     "api:create-client": "tsx scripts/create-api-client.ts",
     "media:remirror": "tsx scripts/remirror-media.ts",
     "smoke:refresh": "tsx scripts/smoke-refresh-jobs.ts",
