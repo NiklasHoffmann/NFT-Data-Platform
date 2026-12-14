@@ -26,6 +26,7 @@ import {
   findRejectedWalletTokens,
   rejectedHoldingMessages
 } from "../../../../../../lib/wallet-holding-guard";
+import { syncMissingErc1155Balances } from "../../../../../../lib/wallet-erc1155-balance-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -97,6 +98,25 @@ const postHandler = withAuthenticatedRoute(["owners:read", "refresh:token"], asy
       const identity = `${item.chainId}:${item.contractAddress}:${item.tokenId}`;
       return !tokensByIdentity.has(identity) &&
         !isDisabledCollection(collectionsByIdentity.get(`${item.chainId}:${item.contractAddress}`) ?? null);
+    })
+  });
+
+  // A known token answers "ready" below without queueing anything, so a known ERC-1155 token
+  // would never get this wallet's balance row and stay out of the owner inventory. Read the
+  // balance now for the ones that lack it.
+  await syncMissingErc1155Balances({
+    database,
+    ownerAddress: validatedPayload.ownerAddress,
+    now,
+    items: requestedItems.filter((item) => {
+      const collection = collections.find(
+        (candidate) =>
+          candidate.chainId === item.chainId &&
+          candidate.contractAddress === item.contractAddress.toLowerCase()
+      );
+      return tokensByIdentity.has(`${item.chainId}:${item.contractAddress.toLowerCase()}:${item.tokenId}`) &&
+        collection?.standard === "erc1155" &&
+        !isDisabledCollection(collection);
     })
   });
 
