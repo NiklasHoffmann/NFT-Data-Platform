@@ -49,3 +49,58 @@ export function getReadCacheRedisClient(): IORedis {
   registry.set(registryKey, client);
   return client;
 }
+
+/**
+ * Upper bound for the small Redis calls a request makes before it can answer (rate limits, replay
+ * guard, auth failure counter). The queue connection above keeps `maxRetriesPerRequest: null`,
+ * which BullMQ needs, but it also means a command issued while Redis is reconnecting - a Redis
+ * restart, a Docker network hiccup while Coolify redeploys something on the same host - waits
+ * until the connection is back, however long that takes. Without a bound the request then hangs
+ * with no response at all, which an uptime monitor reports as "Timeout (no headers received)".
+ */
+export const REQUEST_REDIS_TIMEOUT_MS = 1_000;
+
+/**
+ * Runs `operation` against the shared Redis client and rejects once `timeoutMs` has passed. The
+ * command itself is not cancelled (ioredis cannot), it simply stops holding up the response.
+ */
+export async function withRedisTimeout<T>(
+  operation: (redis: IORedis) => Promise<T>,
+  timeoutMs: number = REQUEST_REDIS_TIMEOUT_MS
+): Promise<T> {
+  return raceWithTimeout(
+    (async () => {
+      const redis = getRedisClient();
+      await redis.connect().catch(() => undefined);
+      return operation(redis);
+    })(),
+    timeoutMs,
+    "redis_request_timeout"
+  );
+}
+
+export async function raceWithTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+
+  // A late rejection after the timeout won must not surface as an unhandled rejection.
+  operation.catch(() => undefined);
+
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => {
+        timeoutHandle = setTimeout(() => {
+          reject(new Error(timeoutMessage));
+        }, timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timeoutHandle) {
+      clearTimeout(timeoutHandle);
+    }
+  }
+}

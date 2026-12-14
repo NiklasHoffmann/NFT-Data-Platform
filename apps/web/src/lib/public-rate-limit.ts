@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { resolveRequestIp } from "@nft-platform/security";
 import { logger } from "./logger";
 import { getWebRuntimeConfig } from "./env";
-import { getRedisClient } from "./redis";
+import { withRedisTimeout } from "./redis";
 
 const rateLimitWindowSeconds = 60;
 
@@ -37,19 +37,19 @@ export async function consumePublicRateLimit(params: {
   const redisKey = `public-rate-limit:${params.namespace}:${clientIp}:${windowBucket}`;
 
   try {
-    const redis = getRedisClient();
-
-    await redis.connect().catch(() => undefined);
-
-    const countResult = await redis.eval(
-      `local current = redis.call("INCR", KEYS[1])
+    // Bounded: while Redis reconnects the shared client queues commands indefinitely, and a public
+    // endpoint (the health routes included) must fail open quickly instead of hanging.
+    const countResult = await withRedisTimeout((redis) =>
+      redis.eval(
+        `local current = redis.call("INCR", KEYS[1])
 if current == 1 then
   redis.call("EXPIRE", KEYS[1], ARGV[1])
 end
 return current`,
-      1,
-      redisKey,
-      String(rateLimitWindowSeconds + 5)
+        1,
+        redisKey,
+        String(rateLimitWindowSeconds + 5)
+      )
     );
 
     const requestCount = typeof countResult === "number" ? countResult : Number(countResult);

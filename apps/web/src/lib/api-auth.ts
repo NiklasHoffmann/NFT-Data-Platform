@@ -18,7 +18,7 @@ import { buildApiErrorResponse } from "./api-response";
 import { getWebRuntimeConfig } from "./env";
 import { logger } from "./logger";
 import { getWebMongoDatabase } from "./mongodb";
-import { getRedisClient } from "./redis";
+import { withRedisTimeout } from "./redis";
 import { RequestBodyTooLargeError, readBodyTextWithLimit, truncateForLog } from "./request-guards";
 
 type AuthorizedRequest = {
@@ -577,9 +577,7 @@ function authFailureKey(ip: string | null): string {
 
 async function hasExceededAuthFailureLimit(ip: string | null): Promise<boolean> {
   try {
-    const redis = getRedisClient();
-    await redis.connect().catch(() => undefined);
-    const count = Number(await redis.get(authFailureKey(ip)));
+    const count = Number(await withRedisTimeout((redis) => redis.get(authFailureKey(ip))));
     return Number.isFinite(count) && count >= authFailureLimitPerMinute;
   } catch {
     // Fails open: the replay guard and the per-client rate limit still need Redis and fail
@@ -590,14 +588,15 @@ async function hasExceededAuthFailureLimit(ip: string | null): Promise<boolean> 
 
 async function recordAuthFailure(ip: string | null): Promise<void> {
   try {
-    const redis = getRedisClient();
-    await redis.connect().catch(() => undefined);
     const key = authFailureKey(ip);
-    const count = await redis.incr(key);
 
-    if (count === 1) {
-      await redis.expire(key, authFailureWindowSeconds + 5);
-    }
+    await withRedisTimeout(async (redis) => {
+      const count = await redis.incr(key);
+
+      if (count === 1) {
+        await redis.expire(key, authFailureWindowSeconds + 5);
+      }
+    });
   } catch (error) {
     logger.warn("auth_failure_counter_unavailable", { error });
   }
@@ -610,18 +609,18 @@ async function consumeRateLimit(params: {
 }): Promise<{ allowed: boolean; remaining: number }> {
   const bucket = Math.floor(Date.now() / 1000 / params.windowSeconds);
   const redisKey = `rate-limit:${params.clientId}:${bucket}`;
-  const redis = getRedisClient();
-
-  await redis.connect().catch(() => undefined);
-  const countResult = await redis.eval(
-    `local current = redis.call("INCR", KEYS[1])
+  // Bounded so a reconnecting Redis yields a fast 503 from the caller instead of a hung request.
+  const countResult = await withRedisTimeout((redis) =>
+    redis.eval(
+      `local current = redis.call("INCR", KEYS[1])
 if current == 1 then
   redis.call("EXPIRE", KEYS[1], ARGV[1])
 end
 return current`,
-    1,
-    redisKey,
-    String(params.windowSeconds + 5)
+      1,
+      redisKey,
+      String(params.windowSeconds + 5)
+    )
   );
   const count = typeof countResult === "number" ? countResult : Number(countResult);
 
@@ -643,11 +642,9 @@ async function consumeReplayGuard(params: {
 }): Promise<boolean> {
   const replayDigest = sha256Hex(`${params.signature}\n${params.canonicalPayload}`);
   const redisKey = `replay-guard:${params.clientId}:${replayDigest}`;
-  const redis = getRedisClient();
-
-  await redis.connect().catch(() => undefined);
-
-  const writeResult = await redis.set(redisKey, "1", "EX", params.ttlSeconds, "NX");
+  const writeResult = await withRedisTimeout((redis) =>
+    redis.set(redisKey, "1", "EX", params.ttlSeconds, "NX")
+  );
   return writeResult === "OK";
 }
 
