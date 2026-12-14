@@ -12,7 +12,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1181.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@nft-platform/chain": "file:../../packages/chain",
     "@nft-platform/db": "file:../../packages/db",
     "@nft-platform/domain": "file:../../packages/domain",
@@ -20,7 +20,7 @@
     "@nft-platform/runtime": "file:../../packages/runtime",
     "@nft-platform/security": "file:../../packages/security",
     "@nft-platform/storage": "file:../../packages/storage",
-    "@sentry/nextjs": "^11.23.0",
+    "@sentry/nextjs": "^11.26.0",
     "bullmq": "^5.46.1",
     "ioredis": "^5.4.2",
     "mongodb": "^7.10.0",
@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.22.0",
