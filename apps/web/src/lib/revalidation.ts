@@ -2,7 +2,7 @@ import type { TokenDocument } from "@nft-platform/db";
 import { getWebRuntimeConfig } from "./env";
 import { logger } from "./logger";
 import { enqueueRefreshTokenJob } from "./queue";
-import { getRedisClient } from "./redis";
+import { withRedisTimeout } from "./redis";
 
 export type TokenFreshness = {
   lastMetadataFetchAt: string | null;
@@ -99,11 +99,9 @@ export async function revalidateTokenIfStale(token: RevalidationInput, now: Date
  */
 async function claimRevalidationSlot(identity: string, windowSeconds: number): Promise<boolean> {
   try {
-    const redis = getRedisClient();
-
-    await redis.connect().catch(() => undefined);
-
-    const claim = await redis.set(`revalidate:token:${identity}`, "1", "EX", windowSeconds, "NX");
+    const claim = await withRedisTimeout((redis) =>
+      redis.set(`revalidate:token:${identity}`, "1", "EX", windowSeconds, "NX")
+    );
     return claim === "OK";
   } catch (error) {
     logger.warn("token_revalidation_debounce_unavailable", {
